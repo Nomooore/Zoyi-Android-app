@@ -5,7 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,7 @@ import com.zoyi.openosc.model.TriggerSweep
 import com.zoyi.openosc.model.WaveFrame
 import com.zoyi.openosc.ui.WaveCanvas
 import com.zoyi.openosc.ui.theme.ZoyiColors
+import kotlin.math.abs
 
 /**
  * Adaptive Oscilloscope screen optimized for Galaxy S26 Ultra (~6.9" QHD+ AMOLED).
@@ -69,6 +72,9 @@ fun ScopeScreen(
     modifier: Modifier = Modifier
 ) {
     var dockVisible by remember { mutableStateOf(true) }
+    var useLanczos by remember { mutableStateOf(true) }
+    var hZoom by remember { mutableFloatStateOf(1f) }
+    var hPan by remember { mutableFloatStateOf(0.5f) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -83,6 +89,17 @@ fun ScopeScreen(
                     frame = frame,
                     deviceState = deviceState,
                     dockVisible = dockVisible,
+                    useLanczos = useLanczos,
+                    hZoom = hZoom,
+                    hPan = hPan,
+                    onZoomPanChange = { newZoom, newPan ->
+                        hZoom = newZoom
+                        hPan = newPan
+                    },
+                    onResetZoom = {
+                        hZoom = 1f
+                        hPan = 0.5f
+                    },
                     onToggleDock = { dockVisible = !dockVisible },
                     onTriggerLevelChange = onTriggerLevelChange,
                     modifier = Modifier
@@ -93,6 +110,8 @@ fun ScopeScreen(
                     ControlDock(
                         deviceState = deviceState,
                         frame = frame,
+                        useLanczos = useLanczos,
+                        onToggleLanczos = { useLanczos = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
                         onScaleStep = onScaleStep,
@@ -110,6 +129,17 @@ fun ScopeScreen(
                     frame = frame,
                     deviceState = deviceState,
                     dockVisible = dockVisible,
+                    useLanczos = useLanczos,
+                    hZoom = hZoom,
+                    hPan = hPan,
+                    onZoomPanChange = { newZoom, newPan ->
+                        hZoom = newZoom
+                        hPan = newPan
+                    },
+                    onResetZoom = {
+                        hZoom = 1f
+                        hPan = 0.5f
+                    },
                     onToggleDock = { dockVisible = !dockVisible },
                     onTriggerLevelChange = onTriggerLevelChange,
                     modifier = Modifier
@@ -120,6 +150,8 @@ fun ScopeScreen(
                     ControlDock(
                         deviceState = deviceState,
                         frame = frame,
+                        useLanczos = useLanczos,
+                        onToggleLanczos = { useLanczos = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
                         onScaleStep = onScaleStep,
@@ -127,7 +159,7 @@ fun ScopeScreen(
                         onSweepChange = onSweepChange,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
+                            .height(210.dp)
                     )
                 }
             }
@@ -140,90 +172,134 @@ private fun ScopePlotColumn(
     frame: WaveFrame,
     deviceState: DeviceState,
     dockVisible: Boolean,
+    useLanczos: Boolean,
+    hZoom: Float,
+    hPan: Float,
+    onZoomPanChange: (Float, Float) -> Unit,
+    onResetZoom: () -> Unit,
     onToggleDock: () -> Unit,
     onTriggerLevelChange: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.padding(6.dp)) {
-        // Plot area with overlay badges + vertical drag for trigger level
+        // Plot area with pinch-to-zoom, horizontal pan, vertical trigger drag, and double-tap reset
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(10.dp))
                 .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(10.dp))
-                .pointerInput(deviceState.trig.level, frame.ch1.vdiv) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        val vdiv = frame.ch1.vdiv.takeIf { it > 0.0 } ?: 1.0
-                        val deltaVolts = -(dragAmount.y / size.height) * 8.0 * vdiv
-                        onTriggerLevelChange(deviceState.trig.level + deltaVolts)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { onResetZoom() }
+                    )
+                }
+                .pointerInput(deviceState.trig.level, frame.ch1.vdiv, hZoom, hPan) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        if (abs(zoom - 1f) > 0.01f) {
+                            val nextZoom = (hZoom * zoom).coerceIn(1f, 20f)
+                            onZoomPanChange(nextZoom, hPan)
+                        } else if (abs(pan.x) > abs(pan.y) && hZoom > 1.01f) {
+                            val deltaPan = -(pan.x / size.width) / (hZoom - 1f).coerceAtLeast(0.1f)
+                            onZoomPanChange(hZoom, (hPan + deltaPan).coerceIn(0f, 1f))
+                        } else if (abs(pan.y) > 0.5f) {
+                            val vdiv = frame.ch1.vdiv.takeIf { it > 0.0 } ?: 1.0
+                            val deltaVolts = -(pan.y / size.height) * 8.0 * vdiv
+                            onTriggerLevelChange(deviceState.trig.level + deltaVolts)
+                        }
                     }
                 }
         ) {
             WaveCanvas(
                 frame = frame,
-                useLanczos = true,
+                useLanczos = useLanczos,
                 triggerLevelVolts = deviceState.trig.level,
+                hZoom = hZoom,
+                hPan = hPan,
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Top-left channel badges
+            // Single non-overlapping top overlay row
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .align(Alignment.TopStart)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ChannelBadge(
-                    label = "CH1",
-                    vdiv = frame.ch1.vdiv.takeIf { it > 0 } ?: 1.0,
-                    ac = deviceState.ch1.ac,
-                    enabled = frame.ch1.valid,
-                    color = ZoyiColors.Ch1Yellow
-                )
-                ChannelBadge(
-                    label = "CH2",
-                    vdiv = frame.ch2.vdiv.takeIf { it > 0 } ?: 1.0,
-                    ac = deviceState.ch2.ac,
-                    enabled = frame.ch2.valid,
-                    color = ZoyiColors.Ch2Cyan
-                )
-            }
-
-            // Top-right Dock toggle + Trigger badge
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(ZoyiColors.AmoledBg.copy(alpha = 0.78f))
-                        .border(1.dp, ZoyiColors.TriggerCoral.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        text = "T: %.2f V".format(deviceState.trig.level),
-                        color = ZoyiColors.TriggerCoral,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
+                    ChannelBadge(
+                        label = "CH1",
+                        vdiv = frame.ch1.vdiv.takeIf { it > 0 } ?: 1.0,
+                        ac = deviceState.ch1.ac,
+                        enabled = frame.ch1.valid,
+                        color = ZoyiColors.Ch1Yellow
+                    )
+                    ChannelBadge(
+                        label = "CH2",
+                        vdiv = frame.ch2.vdiv.takeIf { it > 0 } ?: 1.0,
+                        ac = deviceState.ch2.ac,
+                        enabled = frame.ch2.valid,
+                        color = ZoyiColors.Ch2Cyan
                     )
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ZoyiColors.AmoledBg.copy(alpha = 0.82f))
+                            .border(1.dp, ZoyiColors.TriggerCoral.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "T:%.2fV".format(deviceState.trig.level),
+                            color = ZoyiColors.TriggerCoral,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ZoyiColors.SurfaceElevated.copy(alpha = 0.88f))
+                            .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(6.dp))
+                            .clickable(onClick = onToggleDock)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (dockVisible) "Ukryj" else "Panel",
+                            color = ZoyiColors.TextPrimary,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+            }
+
+            if (hZoom > 1.05f) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(ZoyiColors.SurfaceElevated.copy(alpha = 0.85f))
-                        .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(6.dp))
-                        .clickable(onClick = onToggleDock)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .background(ZoyiColors.AmoledBg.copy(alpha = 0.8f))
+                        .border(1.dp, ZoyiColors.AccentBlue.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .clickable(onClick = onResetZoom)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = if (dockVisible) "Ukryj panel" else "Panel",
-                        color = ZoyiColors.TextPrimary,
-                        fontSize = 11.sp
+                        text = "%.1fx (2x tap reset)".format(hZoom),
+                        color = ZoyiColors.AccentBlue,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
                     )
                 }
             }
@@ -231,11 +307,13 @@ private fun ScopePlotColumn(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Overview Strip (full capture buffer preview)
+        // Overview Strip synced with hZoom and hPan
         OverviewStrip(
+            hZoom = hZoom,
+            hPan = hPan,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
+                .height(24.dp)
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -259,22 +337,27 @@ private fun ChannelBadge(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(ZoyiColors.AmoledBg.copy(alpha = 0.78f))
+            .background(ZoyiColors.AmoledBg.copy(alpha = 0.82f))
             .border(1.dp, (if (enabled) color else ZoyiColors.TextMuted).copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 6.dp, vertical = 3.dp)
     ) {
         Text(
-            text = if (enabled) "$label %.2fV/div ${if (ac) "AC" else "DC"}".format(vdiv) else "$label OFF",
+            text = if (enabled) "$label %.2fV ${if (ac) "AC" else "DC"}".format(vdiv) else "$label OFF",
             color = if (enabled) color else ZoyiColors.TextMuted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun OverviewStrip(modifier: Modifier = Modifier) {
+private fun OverviewStrip(
+    hZoom: Float,
+    hPan: Float,
+    modifier: Modifier = Modifier
+) {
     Canvas(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
@@ -283,16 +366,15 @@ private fun OverviewStrip(modifier: Modifier = Modifier) {
     ) {
         val w = size.width
         val h = size.height
-        // Placeholder viewport highlight box in the center 35%
-        val boxStart = w * 0.32f
-        val boxWidth = w * 0.36f
+        val boxWidth = (w / hZoom.coerceAtLeast(1f)).coerceIn(8f, w)
+        val boxStart = (w - boxWidth) * hPan.coerceIn(0f, 1f)
         drawRect(
-            color = ZoyiColors.AccentBlue.copy(alpha = 0.16f),
+            color = ZoyiColors.AccentBlue.copy(alpha = 0.18f),
             topLeft = Offset(boxStart, 0f),
             size = Size(boxWidth, h)
         )
         drawRect(
-            color = ZoyiColors.AccentBlue.copy(alpha = 0.7f),
+            color = ZoyiColors.AccentBlue.copy(alpha = 0.75f),
             topLeft = Offset(boxStart, 0f),
             size = Size(boxWidth, h),
             style = Stroke(width = 1.5f)
@@ -344,6 +426,8 @@ private fun MeasChip(label: String, value: String, color: Color) {
 private fun ControlDock(
     deviceState: DeviceState,
     frame: WaveFrame,
+    useLanczos: Boolean,
+    onToggleLanczos: (Boolean) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
     onScaleStep: (Int, Int) -> Unit,
@@ -360,7 +444,6 @@ private fun ControlDock(
             .border(1.dp, ZoyiColors.BorderSubtle)
             .padding(8.dp)
     ) {
-        // Compact tab strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -456,6 +539,17 @@ private fun ControlDock(
                             onClick = { onTimeScaleStep(+1) },
                             modifier = Modifier.weight(1f)
                         ) { Text("Wolniej (+)") }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Interpolacja sin(x)/x", fontSize = 12.sp)
+                        Switch(
+                            checked = useLanczos,
+                            onCheckedChange = onToggleLanczos
+                        )
                     }
                 }
 

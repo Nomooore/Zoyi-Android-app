@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import com.zoyi.openosc.math.LanczosKernel
 import com.zoyi.openosc.model.ChannelFrame
 import com.zoyi.openosc.model.WaveFrame
@@ -23,17 +24,16 @@ private val TrigColor = Color(0xFFFF7043)
 
 /**
  * Core oscilloscope plot in Jetpack Compose Canvas.
- * Renders a 10x8 division graticule, CH1 & CH2 waveforms (with Lanczos sin(x)/x
- * upsampling when sparse, or min/max envelope when isPeak), and trigger level marker.
- *
- * TODO: Add touch gestures (pinch-to-zoom, pan, GND/Trigger tag drag, A/B cursors)
- * and persistence buffer matching `zoyi_gui-main/ui/waveview.cpp`.
+ * Supports horizontal zoom [hZoom] (>= 1f) and normalized pan [hPan] (0f..1f),
+ * Lanczos sin(x)/x upsampling, Peak min/max envelope bars, and trigger level marker.
  */
 @Composable
 fun WaveCanvas(
     frame: WaveFrame,
     useLanczos: Boolean = true,
     triggerLevelVolts: Double? = null,
+    hZoom: Float = 1f,
+    hPan: Float = 0.5f,
     modifier: Modifier = Modifier
 ) {
     Canvas(
@@ -45,25 +45,26 @@ fun WaveCanvas(
 
         drawGrid(w, h)
 
-        if (frame.ch1.valid) {
-            drawChannel(frame.ch1, Ch1Color, w, h, useLanczos)
-        }
-        if (frame.ch2.valid) {
-            drawChannel(frame.ch2, Ch2Color, w, h, useLanczos)
-        }
+        clipRect(left = 0f, top = 0f, right = w, bottom = h) {
+            if (frame.ch1.valid) {
+                drawChannel(frame.ch1, Ch1Color, w, h, useLanczos, hZoom, hPan)
+            }
+            if (frame.ch2.valid) {
+                drawChannel(frame.ch2, Ch2Color, w, h, useLanczos, hZoom, hPan)
+            }
 
-        // Trigger level dashed line (if CH1 is active reference; extend with trigger channel later)
-        if (triggerLevelVolts != null && frame.ch1.valid && frame.ch1.vdiv > 0.0) {
-            val divs = (triggerLevelVolts + frame.ch1.offs) / frame.ch1.vdiv
-            val y = (h / 2f) - (divs.toFloat() * (h / 8f))
-            if (y in 0f..h) {
-                drawLine(
-                    color = TrigColor.copy(alpha = 0.7f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1.5f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-                )
+            if (triggerLevelVolts != null && frame.ch1.valid && frame.ch1.vdiv > 0.0) {
+                val divs = (triggerLevelVolts + frame.ch1.offs) / frame.ch1.vdiv
+                val y = (h / 2f) - (divs.toFloat() * (h / 8f))
+                if (y in 0f..h) {
+                    drawLine(
+                        color = TrigColor.copy(alpha = 0.75f),
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                    )
+                }
             }
         }
     }
@@ -98,10 +99,18 @@ private fun DrawScope.drawChannel(
     color: Color,
     w: Float,
     h: Float,
-    useLanczos: Boolean
+    useLanczos: Boolean,
+    hZoom: Float,
+    hPan: Float
 ) {
     val n = ch.v.size
     if (n < 2 || ch.vdiv <= 0.0) return
+
+    val zoom = hZoom.coerceAtLeast(1f)
+    val visibleSpan = (n - 1) / zoom
+    val maxStart = ((n - 1) - visibleSpan).coerceAtLeast(0f)
+    val startIdx = (hPan.coerceIn(0f, 1f) * maxStart)
+    val endIdx = (startIdx + visibleSpan).coerceAtMost((n - 1).toFloat())
 
     fun voltsToY(volts: Float): Float {
         val divs = (volts + ch.offs.toFloat()) / ch.vdiv.toFloat()
@@ -109,10 +118,11 @@ private fun DrawScope.drawChannel(
     }
 
     if (ch.isPeak) {
-        // Draw vertical min..max bars per bucket
+        val i0 = startIdx.toInt().coerceIn(0, n - 1)
+        val i1 = kotlin.math.ceil(endIdx).toInt().coerceIn(i0, n - 1)
         val path = Path()
-        for (i in 0 until n) {
-            val x = w * i / (n - 1).coerceAtLeast(1)
+        for (i in i0..i1) {
+            val x = ((i - startIdx) / visibleSpan) * w
             val yLo = voltsToY(ch.v[i])
             val yHi = voltsToY(ch.vHi[i])
             path.moveTo(x, yLo)
@@ -123,15 +133,14 @@ private fun DrawScope.drawChannel(
     }
 
     val path = Path()
-    val pxPerSample = w / (n - 1).coerceAtLeast(1)
+    val pxPerSample = w / visibleSpan.coerceAtLeast(1f)
 
-    if (useLanczos && pxPerSample > 3f && n <= 1024) {
-        // Smooth sin(x)/x interpolation across screen pixels
+    if (useLanczos && pxPerSample > 3f && visibleSpan <= 1024f) {
         val stepPx = 2f
         var x = 0f
         var first = true
         while (x <= w) {
-            val u = (x / w) * (n - 1)
+            val u = startIdx + (x / w) * visibleSpan
             val volts = LanczosKernel.curve(ch.v, u.toDouble()).toFloat()
             val y = voltsToY(volts)
             if (first) {
@@ -143,9 +152,11 @@ private fun DrawScope.drawChannel(
             x += stepPx
         }
     } else {
-        path.moveTo(0f, voltsToY(ch.v[0]))
-        for (i in 1 until n) {
-            val x = w * i / (n - 1)
+        val i0 = kotlin.math.floor(startIdx).toInt().coerceIn(0, n - 1)
+        val i1 = kotlin.math.ceil(endIdx).toInt().coerceIn(i0, n - 1)
+        path.moveTo(((i0 - startIdx) / visibleSpan) * w, voltsToY(ch.v[i0]))
+        for (i in (i0 + 1)..i1) {
+            val x = ((i - startIdx) / visibleSpan) * w
             path.lineTo(x, voltsToY(ch.v[i]))
         }
     }
