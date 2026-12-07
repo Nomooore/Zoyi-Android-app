@@ -61,6 +61,7 @@ private fun ZoyiMainScreen(
     val transportState by vm.transportState.collectAsState()
     val activeMode by vm.activeMode.collectAsState()
     val isRunning by vm.isRunning.collectAsState()
+    val demoEnabled by vm.demoEnabled.collectAsState()
     val waveFrame by vm.waveFrame.collectAsState()
     val deviceState by vm.deviceState.collectAsState()
     val usbDevices by vm.usbDevices.collectAsState()
@@ -120,10 +121,12 @@ private fun ZoyiMainScreen(
             transportState = transportState,
             activeMode = activeMode,
             isRunning = isRunning,
+            demoEnabled = demoEnabled,
             onModeChange = vm::setMode,
             onToggleRunStop = vm::toggleRunStop,
             onSingle = vm::triggerSingle,
             onAuto = vm::triggerAuto,
+            onToggleDemo = vm::toggleDemoMode,
             onConnectionClick = {
                 if (transportState is TransportState.Connected) {
                     vm.disconnect()

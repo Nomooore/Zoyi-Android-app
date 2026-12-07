@@ -40,11 +40,11 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
     - Zarządza cyklem życia transportów, `ScpiClient`, `FramePump`, konsolą SCPI (`_consoleLines`).
     - Po połączeniu odpytuje `*IDN?`, `SYST:MODE?`, `SYST:CAP?`.
     - W trybie `SCOPE` pobiera `WAV:FRAM?` / `WAV:VIEW?` oraz `DEC:RES?` / `DEC:DATA?` (gdy dekoder aktywny); w trybie `DMM` odpytuje `SYST:DMM:RES?` co 250 ms (4 Hz) i parsuje wyniki (w tym `OL`).
-    - Zawiera **ciągły tryb Demo na żywo** (gdy rozłączony): `SCOP` (~30 fps animacja CH1/CH2 + demo dekodera `BUS`) oraz `DMM` (4 Hz dla wszystkich funkcji z `HOLD` i `REL`).
+    - Zawiera **ciągły tryb Demo na żywo** (domyślnie **OFF**, włączany przyciskiem **`DEMO`** na `TopInstrumentBar` gdy rozłączony): `SCOP` (~30 fps animacja CH1/CH2 + demo dekodera `BUS`) oraz `DMM` (4 Hz dla wszystkich funkcji z `HOLD` i `REL`).
     - Obsługuje pełne komendy SCPI dla `Scope` (V/div, Offset, AC/DC, Probe `1x/10x/100x`, Roll, Trigger Source/Slope/Sweep/NREJ/Force), `Decode` (`DEC:*`), `DMM` (`CONF:*`, `HOLD`, `REL`, `AUTO`) i `GEN` (`OUTP`, `SOUR:FUNC`, `SOUR:FREQ`).
 - **UI (`com.zoyi.openosc.ui` + `MainActivity.kt`):**
   - `ui/theme/Theme.kt` – motyw AMOLED Dark (`#05070A`) z `CompositionLocalProvider(LocalContentColor provides ZoyiColors.TextPrimary)` (eliminuje problem czarnego tekstu na ciemnym tle).
-  - `ui/components/TopInstrumentBar.kt` – kompaktowy pasek ze statusem połączenia, przełącznikiem `SCOP`/`DMM`/`GEN`, `RUN`/`STOP`, `SING`, `AUTO` oraz przyciskiem konsoli SCPI `>_`.
+  - `ui/components/TopInstrumentBar.kt` – kompaktowy pasek ze statusem połączenia, przełącznikiem `SCOP`/`DMM`/`GEN`, `RUN`/`STOP`, `SING`, `AUTO`, przyciskiem **`DEMO`** (OFF/ON) oraz konsolą SCPI `>_`.
   - `ui/components/ScpiConsoleDialog.kt` – podgląd ruchu SCPI na żywo + ręczne wysyłanie komend i zapytań (`?`).
   - `ui/components/DecodeLogDialog.kt` – tabela zdekodowanych ramek (czas, typ, HEX, ASCII).
   - `ui/scope/ScopeScreen.kt` – responsywny ekran oscyloskopu (Landscape: `232.dp` `ControlDock` po prawej; Portrait: na dole):

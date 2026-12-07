@@ -60,11 +60,14 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private val _isRunning = MutableStateFlow(true)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
-    private val _waveFrame = MutableStateFlow(createDemoFrame(0.0, 1))
+    private val _demoEnabled = MutableStateFlow(false)
+    val demoEnabled: StateFlow<Boolean> = _demoEnabled.asStateFlow()
+
+    private val _waveFrame = MutableStateFlow(WaveFrame())
     val waveFrame: StateFlow<WaveFrame> = _waveFrame.asStateFlow()
 
     private val _deviceState = MutableStateFlow(
-        DeviceState().let { it.copy(trig = it.trig.copy(level = 0.5)) }
+        DeviceState().let { it.copy(trig = it.trig.copy(level = 0.0)) }
     )
     val deviceState: StateFlow<DeviceState> = _deviceState.asStateFlow()
 
@@ -83,22 +86,20 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private val _bleScanning = MutableStateFlow(false)
     val bleScanning: StateFlow<Boolean> = _bleScanning.asStateFlow()
 
-    // Live DMM state (updated by Demo mode when disconnected or SCPI polling when connected)
+    // Live DMM state (updated by Demo mode when enabled or SCPI polling when connected)
     private val _dmmFunction = MutableStateFlow("DC V")
     val dmmFunction: StateFlow<String> = _dmmFunction.asStateFlow()
 
-    private val _dmmPrimary = MutableStateFlow("12.487")
+    private val _dmmPrimary = MutableStateFlow("----")
     val dmmPrimary: StateFlow<String> = _dmmPrimary.asStateFlow()
 
-    private val _dmmUnit = MutableStateFlow("V DC")
+    private val _dmmUnit = MutableStateFlow("")
     val dmmUnit: StateFlow<String> = _dmmUnit.asStateFlow()
 
-    private val _dmmSecondary = MutableStateFlow("MIN 12.410 V   MAX 12.502 V   AVG 12.465 V")
+    private val _dmmSecondary = MutableStateFlow("Rozłączono")
     val dmmSecondary: StateFlow<String> = _dmmSecondary.asStateFlow()
 
-    private val _dmmTrend = MutableStateFlow(
-        List(30) { i -> 12.45f + 0.04f * sin(2.0 * PI * i / 18.0).toFloat() }
-    )
+    private val _dmmTrend = MutableStateFlow<List<Float>>(emptyList())
     val dmmTrend: StateFlow<List<Float>> = _dmmTrend.asStateFlow()
 
     private var dmmHold = false
@@ -113,6 +114,22 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         startDemoLoop()
     }
 
+    fun toggleDemoMode() {
+        val next = !_demoEnabled.value
+        _demoEnabled.value = next
+        if (!next && _transportState.value !is TransportState.Connected) {
+            _waveFrame.value = WaveFrame()
+            _dmmPrimary.value = "----"
+            _dmmUnit.value = ""
+            _dmmSecondary.value = "Rozłączono"
+            _dmmTrend.value = emptyList()
+            _decodeState.value = _decodeState.value.copy(eventsCount = 0, status = "IDLE", events = emptyList())
+        } else if (next) {
+            _waveFrame.value = createDemoFrame(0.0, 1)
+            _deviceState.value = _deviceState.value.copy(trig = _deviceState.value.trig.copy(level = 0.5))
+        }
+    }
+
     private fun startDemoLoop() {
         demoLoopJob?.cancel()
         demoLoopJob = viewModelScope.launch {
@@ -122,7 +139,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             val rng = Random(123)
 
             while (isActive) {
-                if (_transportState.value !is TransportState.Connected) {
+                if (_demoEnabled.value && _transportState.value !is TransportState.Connected) {
                     if (_activeMode.value == MeterMode.SCOPE && _isRunning.value) {
                         phase += 0.14
                         seq += 1

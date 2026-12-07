@@ -34,10 +34,12 @@ fun TopInstrumentBar(
     transportState: TransportState,
     activeMode: MeterMode,
     isRunning: Boolean,
+    demoEnabled: Boolean,
     onModeChange: (MeterMode) -> Unit,
     onToggleRunStop: () -> Unit,
     onSingle: () -> Unit,
     onAuto: () -> Unit,
+    onToggleDemo: () -> Unit,
     onConnectionClick: () -> Unit,
     onConsoleClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -133,6 +135,15 @@ fun TopInstrumentBar(
                 color = ZoyiColors.Ch2Cyan,
                 filled = false,
                 onClick = onAuto
+            )
+        }
+
+        if (transportState !is TransportState.Connected) {
+            ActionPill(
+                label = "DEMO",
+                color = if (demoEnabled) ZoyiColors.Ch1Yellow else ZoyiColors.TextMuted,
+                filled = demoEnabled,
+                onClick = onToggleDemo
             )
         }
 
