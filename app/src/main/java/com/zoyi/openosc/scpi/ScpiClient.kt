@@ -43,6 +43,7 @@ class ScpiClient(
         val quiet: Boolean = false,
         val coalesceKey: String? = null,
         val ahead: Boolean = false,
+        val rawBytes: ByteArray? = null,
         val result: CompletableDeferred<ScpiReply> = CompletableDeferred()
     )
 
@@ -80,6 +81,33 @@ class ScpiClient(
 
     suspend fun command(cmd: String, quiet: Boolean = false, coalesceKey: String? = null) {
         submit(cmd, wantsReply = false, isRaw = false, quiet = quiet, coalesceKey = coalesceKey, ahead = true)
+    }
+
+    /**
+     * Sends a SCPI command followed by an IEEE-488.2 definite-length binary block:
+     * `<prefix>#<d><len><payload>\n` without corrupting binary bytes via UTF-8 encoding.
+     */
+    suspend fun sendBinaryBlockCommand(prefix: String, payload: ByteArray, quiet: Boolean = true) {
+        val lenStr = payload.size.toString()
+        val header = "$prefix#${lenStr.length}$lenStr".toByteArray(Charsets.US_ASCII)
+        val wire = ByteArray(header.size + payload.size + 1)
+        System.arraycopy(header, 0, wire, 0, header.size)
+        System.arraycopy(payload, 0, wire, header.size, payload.size)
+        wire[wire.lastIndex] = '\n'.code.toByte()
+
+        val task = Task(
+            cmd = "$prefix#<${payload.size}B>",
+            wantsReply = false,
+            isRaw = false,
+            quiet = quiet,
+            ahead = true,
+            rawBytes = wire
+        )
+        queueMutex.withLock {
+            uiQueue.addLast(task)
+        }
+        drainNext()
+        task.result.await()
     }
 
     suspend fun queryText(cmd: String, timeoutMs: Long = 2000L, quiet: Boolean = false, ahead: Boolean = true): String {
@@ -131,7 +159,7 @@ class ScpiClient(
 
             if (next != null) {
                 if (!next.quiet) _traffic.tryEmit("-> ${next.cmd}")
-                val wire = (next.cmd + "\n").toByteArray(Charsets.UTF_8)
+                val wire = next.rawBytes ?: (next.cmd + "\n").toByteArray(Charsets.UTF_8)
                 val ok = transport.write(wire)
                 if (!ok) {
                     finishActive(Result.failure(IllegalStateException("Write failed for ${next.cmd}")))

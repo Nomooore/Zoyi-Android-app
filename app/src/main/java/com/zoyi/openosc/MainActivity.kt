@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,12 +30,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zoyi.openosc.export.DataExporter
 import com.zoyi.openosc.export.ExportFormat
+import com.zoyi.openosc.firmware.FirmwareCheckState
 import com.zoyi.openosc.model.MeterMode
 import com.zoyi.openosc.transport.TransportState
 import com.zoyi.openosc.transport.TransportTarget
 import com.zoyi.openosc.ui.ConnectionDialog
 import com.zoyi.openosc.ui.components.DecodeLogDialog
 import com.zoyi.openosc.ui.components.ExportDialog
+import com.zoyi.openosc.ui.components.FirmwareUpdateDialog
 import com.zoyi.openosc.ui.components.ScpiConsoleDialog
 import com.zoyi.openosc.ui.components.TopInstrumentBar
 import com.zoyi.openosc.ui.dmm.DmmScreen
@@ -68,6 +72,7 @@ private fun ZoyiMainScreen(
     val demoEnabled by vm.demoEnabled.collectAsState()
     val waveFrame by vm.waveFrame.collectAsState()
     val deviceState by vm.deviceState.collectAsState()
+    val caps by vm.caps.collectAsState()
     val usbDevices by vm.usbDevices.collectAsState()
     val bleDevices by vm.bleDevices.collectAsState()
     val bleScanning by vm.bleScanning.collectAsState()
@@ -79,13 +84,28 @@ private fun ZoyiMainScreen(
     val dmmLogging by vm.dmmLogging.collectAsState()
     val dmmLogEntries by vm.dmmLogEntries.collectAsState()
     val decodeState by vm.decodeState.collectAsState()
+    val fwCheckState by vm.firmwareCheckState.collectAsState()
+    val fwUploadState by vm.firmwareUploadState.collectAsState()
 
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
     var showDecodeDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showFirmwareDialog by remember { mutableStateOf(false) }
     var pendingExportFormat by remember { mutableStateOf<ExportFormat?>(null) }
     var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    // Notify user when a newer OpenOSC firmware release is detected on connect
+    LaunchedEffect(fwCheckState) {
+        val avail = fwCheckState as? FirmwareCheckState.UpdateAvailable
+        if (avail != null && transportState is TransportState.Connected) {
+            Toast.makeText(
+                context,
+                "Dostępna aktualizacja OpenOSC ${avail.release.tagName} (kliknij ↑ FW)",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
@@ -102,6 +122,27 @@ private fun ZoyiMainScreen(
                 Toast.makeText(context, "Zapisano (${fmt.extension.uppercase()})", Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
                 Toast.makeText(context, "Błąd zapisu: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val openFirmwareLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                var fileName = "firmware.bin"
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && cursor.moveToFirst()) {
+                        fileName = cursor.getString(nameIdx) ?: fileName
+                    }
+                }
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Nie można odczytać pliku")
+                vm.flashLocalFirmware(fileName, bytes)
+            }.onFailure { err ->
+                Toast.makeText(context, "Błąd odczytu: ${err.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -149,6 +190,7 @@ private fun ZoyiMainScreen(
             activeMode = activeMode,
             isRunning = isRunning,
             demoEnabled = demoEnabled,
+            firmwareUpdateAvailable = fwCheckState is FirmwareCheckState.UpdateAvailable,
             onModeChange = vm::setMode,
             onToggleRunStop = vm::toggleRunStop,
             onSingle = vm::triggerSingle,
@@ -163,6 +205,7 @@ private fun ZoyiMainScreen(
                 }
             },
             onExportClick = { showExportDialog = true },
+            onFirmwareClick = { showFirmwareDialog = true },
             onConsoleClick = { showConsoleDialog = true }
         )
 
@@ -271,6 +314,19 @@ private fun ZoyiMainScreen(
                 createDocumentLauncher.launch(DataExporter.buildFileName(prefix, fmt.extension))
             },
             onDismiss = { showExportDialog = false }
+        )
+    }
+
+    if (showFirmwareDialog) {
+        FirmwareUpdateDialog(
+            caps = caps,
+            transportState = transportState,
+            checkState = fwCheckState,
+            uploadState = fwUploadState,
+            onCheckUpdates = vm::checkFirmwareUpdates,
+            onDownloadAndFlash = vm::downloadAndFlashLatestFirmware,
+            onPickLocalFile = { openFirmwareLauncher.launch(arrayOf("*/*")) },
+            onDismiss = { showFirmwareDialog = false }
         )
     }
 }

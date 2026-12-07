@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.zoyi.openosc.export.DataExporter
 import com.zoyi.openosc.export.DmmLogEntry
 import com.zoyi.openosc.export.ExportFormat
+import com.zoyi.openosc.firmware.FirmwareCheckState
+import com.zoyi.openosc.firmware.FirmwareUpdater
+import com.zoyi.openosc.firmware.FirmwareUploadState
 import com.zoyi.openosc.model.ChannelFrame
 import com.zoyi.openosc.model.DecodeCsvParser
 import com.zoyi.openosc.model.DecodeEvent
@@ -120,8 +123,70 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private val _decodeState = MutableStateFlow(DecodeState())
     val decodeState: StateFlow<DecodeState> = _decodeState.asStateFlow()
 
+    private val _firmwareCheckState = MutableStateFlow<FirmwareCheckState>(FirmwareCheckState.Idle)
+    val firmwareCheckState: StateFlow<FirmwareCheckState> = _firmwareCheckState.asStateFlow()
+
+    private val _firmwareUploadState = MutableStateFlow<FirmwareUploadState>(FirmwareUploadState.Idle)
+    val firmwareUploadState: StateFlow<FirmwareUploadState> = _firmwareUploadState.asStateFlow()
+
+    @Volatile
+    private var isFirmwareUploading = false
+
     init {
         startDemoLoop()
+    }
+
+    fun checkFirmwareUpdates() {
+        viewModelScope.launch {
+            _firmwareCheckState.value = FirmwareCheckState.Checking
+            val curCaps = _caps.value
+            FirmwareUpdater.checkLatestRelease(curCaps.model).fold(
+                onSuccess = { release ->
+                    val currentFw = curCaps.fw
+                    _firmwareCheckState.value = if (currentFw.isNotBlank() && !FirmwareUpdater.isNewerVersion(currentFw, release.version)) {
+                        FirmwareCheckState.UpToDate(currentFw, release.tagName)
+                    } else {
+                        FirmwareCheckState.UpdateAvailable(currentFw.ifBlank { "?" }, release)
+                    }
+                },
+                onFailure = { err ->
+                    _firmwareCheckState.value = FirmwareCheckState.Error(err.message ?: "Błąd sieci")
+                }
+            )
+        }
+    }
+
+    fun downloadAndFlashLatestFirmware() {
+        val avail = _firmwareCheckState.value as? FirmwareCheckState.UpdateAvailable ?: return
+        val url = avail.release.downloadUrl ?: return
+        val name = avail.release.assetName ?: "openosc_update.bin"
+        viewModelScope.launch {
+            _firmwareUploadState.value = FirmwareUploadState.Downloading
+            FirmwareUpdater.downloadAsset(url).fold(
+                onSuccess = { bytes -> flashLocalFirmware(name, bytes) },
+                onFailure = { err -> _firmwareUploadState.value = FirmwareUploadState.Failed(err.message ?: "Błąd pobierania") }
+            )
+        }
+    }
+
+    fun flashLocalFirmware(fileName: String, bytes: ByteArray) {
+        val client = scpiClient ?: run {
+            _firmwareUploadState.value = FirmwareUploadState.Failed("Brak połączenia USB")
+            return
+        }
+        viewModelScope.launch {
+            isFirmwareUploading = true
+            try {
+                FirmwareUpdater.uploadFirmwareOverUsb(client, fileName, bytes) { progress, sent, total ->
+                    _firmwareUploadState.value = FirmwareUploadState.Uploading(progress, sent, total)
+                }.fold(
+                    onSuccess = { msg -> _firmwareUploadState.value = FirmwareUploadState.Success(msg) },
+                    onFailure = { err -> _firmwareUploadState.value = FirmwareUploadState.Failed(err.message ?: "Błąd zapisu") }
+                )
+            } finally {
+                isFirmwareUploading = false
+            }
+        }
     }
 
     fun toggleDmmLogging() {
@@ -436,6 +501,9 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             }
             pump.probeCapabilities()
             _caps.value = pump.caps.value
+            if (pump.caps.value.fw.isNotBlank()) {
+                checkFirmwareUpdates()
+            }
 
             val frameCmd = if (transport.isWireless && pump.caps.value.view) {
                 "WAV:VIEW?"
@@ -445,6 +513,10 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
             var decodePollTick = 0
             while (isActive && _transportState.value is TransportState.Connected) {
+                if (isFirmwareUploading) {
+                    delay(150L)
+                    continue
+                }
                 when (_activeMode.value) {
                     MeterMode.SCOPE -> {
                         if (_isRunning.value) {
