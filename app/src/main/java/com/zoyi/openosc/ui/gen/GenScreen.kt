@@ -153,6 +153,7 @@ fun GenScreen(
         }
 
         // Duty cycle
+        val dutySupported = shape in setOf("SQU", "PULS", "TRI")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -165,10 +166,14 @@ fun GenScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Wypełnienie (Duty)", color = ZoyiColors.TextMuted, fontSize = 13.sp)
+                Text(
+                    text = if (dutySupported) "Wypełnienie (Duty)" else "Wypełnienie (dotyczy SQU / PULS / TRI)",
+                    color = ZoyiColors.TextMuted,
+                    fontSize = 13.sp
+                )
                 Text(
                     text = "${duty.toInt()}%",
-                    color = ZoyiColors.Ch2Cyan,
+                    color = if (dutySupported) ZoyiColors.Ch2Cyan else ZoyiColors.TextMuted,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
@@ -176,7 +181,8 @@ fun GenScreen(
             Slider(
                 value = duty,
                 onValueChange = { duty = it },
-                valueRange = 1f..99f
+                valueRange = 1f..99f,
+                enabled = dutySupported
             )
         }
     }
@@ -192,7 +198,7 @@ private fun GenWaveformPreview(
 ) {
     val traceColor = if (outputOn) ZoyiColors.Ch1Yellow else ZoyiColors.TextMuted
     val noiseSeed = remember { Random(42) }
-    val noiseSamples = remember { FloatArray(180) { noiseSeed.nextFloat() * 2f - 1f } }
+    val noiseSamples = remember { FloatArray(360) { noiseSeed.nextFloat() * 2f - 1f } }
 
     Box(
         modifier = modifier
@@ -219,8 +225,8 @@ private fun GenWaveformPreview(
             drawLine(ZoyiColors.BorderSubtle.copy(alpha = 0.5f), Offset(w / 2f, 0f), Offset(w / 2f, h), strokeWidth = 1f)
 
             val cycles = 2.5f
-            val d = (dutyPercent / 100f).coerceIn(0.02f, 0.98f)
-            val steps = 180
+            val d = (dutyPercent / 100f).coerceIn(0.01f, 0.99f)
+            val steps = 360
             val path = Path()
 
             for (i in 0..steps) {
@@ -228,8 +234,7 @@ private fun GenWaveformPreview(
                 val phase = (t * cycles) % 1f
                 val yNorm: Float = when (shape) {
                     "SIN" -> sin(2.0 * PI * phase).toFloat()
-                    "SQU" -> if (phase < d) 1f else -1f
-                    "PULS" -> if (phase < d * 0.5f) 1f else -1f
+                    "SQU", "PULS" -> if (phase < d) 1f else -1f
                     "TRI" -> if (phase < d) {
                         -1f + 2f * (phase / d)
                     } else {
@@ -255,8 +260,9 @@ private fun GenWaveformPreview(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            val dutyTag = if (shape in setOf("SQU", "PULS", "TRI")) " • ${dutyPercent.toInt()}%" else ""
             Text(
-                text = "PODGLĄD: $shape",
+                text = "PODGLĄD: $shape$dutyTag",
                 color = traceColor,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,

@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,7 @@ fun ScopeScreen(
 ) {
     var dockVisible by remember { mutableStateOf(true) }
     var useLanczos by remember { mutableStateOf(true) }
+    var steppedZoom by remember { mutableStateOf(false) }
     var hZoom by remember { mutableFloatStateOf(1f) }
     var hPan by remember { mutableFloatStateOf(0.5f) }
 
@@ -90,6 +92,7 @@ fun ScopeScreen(
                     deviceState = deviceState,
                     dockVisible = dockVisible,
                     useLanczos = useLanczos,
+                    steppedZoom = steppedZoom,
                     hZoom = hZoom,
                     hPan = hPan,
                     onZoomPanChange = { newZoom, newPan ->
@@ -112,6 +115,8 @@ fun ScopeScreen(
                         frame = frame,
                         useLanczos = useLanczos,
                         onToggleLanczos = { useLanczos = it },
+                        steppedZoom = steppedZoom,
+                        onToggleSteppedZoom = { steppedZoom = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
                         onScaleStep = onScaleStep,
@@ -130,6 +135,7 @@ fun ScopeScreen(
                     deviceState = deviceState,
                     dockVisible = dockVisible,
                     useLanczos = useLanczos,
+                    steppedZoom = steppedZoom,
                     hZoom = hZoom,
                     hPan = hPan,
                     onZoomPanChange = { newZoom, newPan ->
@@ -152,6 +158,8 @@ fun ScopeScreen(
                         frame = frame,
                         useLanczos = useLanczos,
                         onToggleLanczos = { useLanczos = it },
+                        steppedZoom = steppedZoom,
+                        onToggleSteppedZoom = { steppedZoom = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
                         onScaleStep = onScaleStep,
@@ -173,6 +181,7 @@ private fun ScopePlotColumn(
     deviceState: DeviceState,
     dockVisible: Boolean,
     useLanczos: Boolean,
+    steppedZoom: Boolean,
     hZoom: Float,
     hPan: Float,
     onZoomPanChange: (Float, Float) -> Unit,
@@ -181,8 +190,16 @@ private fun ScopePlotColumn(
     onTriggerLevelChange: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val curZoom by rememberUpdatedState(hZoom)
+    val curPan by rememberUpdatedState(hPan)
+    val curStepped by rememberUpdatedState(steppedZoom)
+    val curTrigLevel by rememberUpdatedState(deviceState.trig.level)
+    val curVdiv by rememberUpdatedState(frame.ch1.vdiv.takeIf { it > 0.0 } ?: 1.0)
+    val onZoomPanUpdated by rememberUpdatedState(onZoomPanChange)
+    val onTrigUpdated by rememberUpdatedState(onTriggerLevelChange)
+
     Column(modifier = modifier.padding(6.dp)) {
-        // Plot area with pinch-to-zoom, horizontal pan, vertical trigger drag, and double-tap reset
+        // Plot area with smooth 120Hz pinch-to-zoom, horizontal pan, vertical trigger drag, and double-tap reset
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,18 +211,40 @@ private fun ScopePlotColumn(
                         onDoubleTap = { onResetZoom() }
                     )
                 }
-                .pointerInput(deviceState.trig.level, frame.ch1.vdiv, hZoom, hPan) {
+                .pointerInput(Unit) {
+                    val zoomSteps = listOf(1f, 2f, 5f, 10f, 20f)
+                    var zoomAcc = 1f
                     detectTransformGestures { _, pan, zoom, _ ->
-                        if (abs(zoom - 1f) > 0.01f) {
-                            val nextZoom = (hZoom * zoom).coerceIn(1f, 20f)
-                            onZoomPanChange(nextZoom, hPan)
-                        } else if (abs(pan.x) > abs(pan.y) && hZoom > 1.01f) {
-                            val deltaPan = -(pan.x / size.width) / (hZoom - 1f).coerceAtLeast(0.1f)
-                            onZoomPanChange(hZoom, (hPan + deltaPan).coerceIn(0f, 1f))
-                        } else if (abs(pan.y) > 0.5f) {
-                            val vdiv = frame.ch1.vdiv.takeIf { it > 0.0 } ?: 1.0
-                            val deltaVolts = -(pan.y / size.height) * 8.0 * vdiv
-                            onTriggerLevelChange(deviceState.trig.level + deltaVolts)
+                        var nextZoom = curZoom
+                        var nextPan = curPan
+
+                        if (abs(zoom - 1f) > 0.005f) {
+                            if (curStepped) {
+                                zoomAcc *= zoom
+                                if (zoomAcc >= 1.35f) {
+                                    val idx = zoomSteps.indexOfFirst { it > nextZoom + 0.05f }
+                                    if (idx >= 0) nextZoom = zoomSteps[idx]
+                                    zoomAcc = 1f
+                                } else if (zoomAcc <= 0.74f) {
+                                    val idx = zoomSteps.indexOfLast { it < nextZoom - 0.05f }
+                                    if (idx >= 0) nextZoom = zoomSteps[idx]
+                                    zoomAcc = 1f
+                                }
+                            } else {
+                                nextZoom = (nextZoom * zoom).coerceIn(1f, 20f)
+                            }
+                        }
+
+                        if (abs(pan.x) > 0.25f && nextZoom > 1.01f) {
+                            val deltaPan = -(pan.x / size.width) / nextZoom
+                            nextPan = (nextPan + deltaPan).coerceIn(0f, 1f)
+                        } else if (abs(zoom - 1f) <= 0.01f && abs(pan.y) > abs(pan.x) * 1.4f && abs(pan.y) > 0.5f) {
+                            val deltaVolts = -(pan.y / size.height) * 8.0 * curVdiv
+                            onTrigUpdated(curTrigLevel + deltaVolts)
+                        }
+
+                        if (nextZoom != curZoom || nextPan != curPan) {
+                            onZoomPanUpdated(nextZoom, nextPan)
                         }
                     }
                 }
@@ -428,6 +467,8 @@ private fun ControlDock(
     frame: WaveFrame,
     useLanczos: Boolean,
     onToggleLanczos: (Boolean) -> Unit,
+    steppedZoom: Boolean,
+    onToggleSteppedZoom: (Boolean) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
     onScaleStep: (Int, Int) -> Unit,
@@ -549,6 +590,17 @@ private fun ControlDock(
                         Switch(
                             checked = useLanczos,
                             onCheckedChange = onToggleLanczos
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Zoom skokowy (1-2-5)", fontSize = 12.sp)
+                        Switch(
+                            checked = steppedZoom,
+                            onCheckedChange = onToggleSteppedZoom
                         )
                     }
                 }
