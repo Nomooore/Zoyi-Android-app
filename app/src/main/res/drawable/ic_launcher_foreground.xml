@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Secondary CH2 cyan square wave in background -->
+    <path
+        android:pathData="M24,62 L34,62 L34,46 L48,46 L48,62 L62,62 L62,46 L76,46 L76,62 L84,62"
+        android:strokeColor="#4FC3F7"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Primary CH1 amber/gold sine wave -->
+    <path
+        android:pathData="M22,54 C28,32 36,32 42,54 C48,76 56,76 62,54 C68,32 76,32 84,54"
+        android:strokeColor="#FFD54F"
+        android:strokeWidth="4.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
