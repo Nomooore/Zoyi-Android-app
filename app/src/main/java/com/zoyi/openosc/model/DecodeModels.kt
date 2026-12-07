@@ -93,4 +93,17 @@ object DecodeCsvParser {
         val byteVal = clean.toIntOrNull(16) ?: return ""
         return if (byteVal in 0x20..0x7E) "'${byteVal.toChar()}'" else ""
     }
+
+    fun parseTimeSeconds(timeStr: String): Double? {
+        val s = timeStr.trim()
+        if (s.isEmpty()) return null
+        return when {
+            s.endsWith("ns", ignoreCase = true) -> s.dropLast(2).trim().toDoubleOrNull()?.times(1e-9)
+            s.endsWith("us", ignoreCase = true) || s.endsWith("µs", ignoreCase = true) ->
+                s.dropLast(2).trim().toDoubleOrNull()?.times(1e-6)
+            s.endsWith("ms", ignoreCase = true) -> s.dropLast(2).trim().toDoubleOrNull()?.times(1e-3)
+            s.endsWith("s", ignoreCase = true) -> s.dropLast(1).trim().toDoubleOrNull()
+            else -> s.toDoubleOrNull()
+        }
+    }
 }

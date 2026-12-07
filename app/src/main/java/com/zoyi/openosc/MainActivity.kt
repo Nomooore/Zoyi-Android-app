@@ -1,10 +1,14 @@
 package com.zoyi.openosc
 
 import android.Manifest
+import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -35,9 +39,12 @@ import com.zoyi.openosc.model.MeterMode
 import com.zoyi.openosc.transport.TransportState
 import com.zoyi.openosc.transport.TransportTarget
 import com.zoyi.openosc.ui.ConnectionDialog
+import com.zoyi.openosc.ui.analysis.AnalysisScreen
+import com.zoyi.openosc.ui.cal.CalWizardScreen
 import com.zoyi.openosc.ui.components.DecodeLogDialog
 import com.zoyi.openosc.ui.components.ExportDialog
 import com.zoyi.openosc.ui.components.FirmwareUpdateDialog
+import com.zoyi.openosc.ui.components.MeterScreenshotDialog
 import com.zoyi.openosc.ui.components.ScpiConsoleDialog
 import com.zoyi.openosc.ui.components.TopInstrumentBar
 import com.zoyi.openosc.ui.dmm.DmmScreen
@@ -103,16 +110,43 @@ private fun ZoyiMainScreen(
     val dmmLogging by vm.dmmLogging.collectAsState()
     val dmmLogEntries by vm.dmmLogEntries.collectAsState()
     val decodeState by vm.decodeState.collectAsState()
+    val useLanczos by vm.useLanczos.collectAsState()
+    val steppedZoom by vm.steppedZoom.collectAsState()
+    val persistenceEnabled by vm.persistenceEnabled.collectAsState()
+    val spectrumData by vm.spectrumData.collectAsState()
+    val bodeStatus by vm.bodeStatus.collectAsState()
+    val bodeData by vm.bodeData.collectAsState()
+    val calWizardState by vm.calWizardState.collectAsState()
+    val meterScreenshotState by vm.meterScreenshotState.collectAsState()
     val fwCheckState by vm.firmwareCheckState.collectAsState()
     val fwUploadState by vm.firmwareUploadState.collectAsState()
 
+    var activeSubScreen by remember { mutableStateOf<String?>(null) } // null, "ANALYSIS", "CAL"
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
     var showDecodeDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showFirmwareDialog by remember { mutableStateOf(false) }
+    var showLcdShotDialog by remember { mutableStateOf(false) }
     var pendingExportFormat by remember { mutableStateOf<ExportFormat?>(null) }
+    var pendingLcdPng by remember { mutableStateOf<ByteArray?>(null) }
     var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val createLcdPngLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        val bytes = pendingLcdPng
+        pendingLcdPng = null
+        if (uri != null && bytes != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            }.onSuccess {
+                Toast.makeText(context, "Zapisano zrzut LCD (PNG)", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "Błąd zapisu: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -219,11 +253,15 @@ private fun ZoyiMainScreen(
         TopInstrumentBar(
             transportState = transportState,
             activeMode = activeMode,
+            activeSubScreen = activeSubScreen,
             isRunning = isRunning,
             demoEnabled = demoEnabled,
             firmwareUpdateAvailable = fwCheckState is FirmwareCheckState.UpdateAvailable,
             isDarkTheme = isDarkTheme,
-            onModeChange = vm::setMode,
+            onModeChange = { mode ->
+                activeSubScreen = null
+                vm.setMode(mode)
+            },
             onToggleRunStop = vm::toggleRunStop,
             onSingle = vm::triggerSingle,
             onAuto = vm::triggerAuto,
@@ -237,63 +275,107 @@ private fun ZoyiMainScreen(
                 }
             },
             onExportClick = { showExportDialog = true },
+            onLcdShotClick = {
+                showLcdShotDialog = true
+                if (transportState is TransportState.Connected && meterScreenshotState.pngBytes == null) {
+                    vm.captureMeterScreenshot()
+                }
+            },
+            onAnalysisClick = {
+                activeSubScreen = if (activeSubScreen == "ANALYSIS") null else "ANALYSIS"
+            },
+            onCalClick = {
+                activeSubScreen = if (activeSubScreen == "CAL") null else "CAL"
+            },
             onFirmwareClick = { showFirmwareDialog = true },
             onToggleTheme = vm::toggleTheme,
             onConsoleClick = { showConsoleDialog = true }
         )
 
-        when (activeMode) {
-            MeterMode.SCOPE -> ScopeScreen(
-                frame = waveFrame,
-                deviceState = deviceState,
-                decodeState = decodeState,
-                onTriggerLevelChange = vm::setTriggerLevel,
-                onChannelToggle = vm::setChannelEnabled,
-                onChannelCouplingToggle = vm::toggleChannelCoupling,
-                onChannelProbeChange = vm::setChannelProbe,
-                onChannelOffsetStep = vm::stepChannelOffset,
-                onChannelOffsetReset = vm::resetChannelOffset,
-                onScaleStep = vm::stepChannelScale,
-                onTimeScaleStep = { dir ->
-                    vm.sendCommand("TIM:SCAL ${if (dir > 0) "UP" else "DOWN"}")
-                },
-                onToggleRollMode = vm::toggleRollMode,
-                onSweepChange = vm::setTriggerSweep,
-                onTriggerSourceChange = vm::setTriggerSource,
-                onToggleTriggerSlope = vm::toggleTriggerSlope,
-                onToggleTriggerNrej = vm::toggleTriggerNrej,
-                onForceTrigger = vm::forceTrigger,
-                onDecodeToggle = vm::setDecodeEnabled,
-                onDecodeProtocolChange = vm::setDecodeProtocol,
-                onDecodeBaudChange = vm::setDecodeBaud,
-                onDecodeSourceChange = vm::setDecodeSource,
-                onDecodeThresholdStep = vm::stepDecodeThreshold,
-                onOpenDecodeLog = { showDecodeDialog = true },
+        when (activeSubScreen) {
+            "ANALYSIS" -> AnalysisScreen(
+                spectrum = spectrumData,
+                bodeStatus = bodeStatus,
+                bodeData = bodeData,
+                connected = transportState is TransportState.Connected,
+                demoEnabled = demoEnabled,
+                onPollingChanged = vm::setAnalysisPolling,
+                onRefreshSpectrum = vm::refreshSpectrum,
+                onBodeAction = vm::sendBodeAction,
+                onClose = { activeSubScreen = null },
                 modifier = Modifier.weight(1f)
             )
 
-            MeterMode.DMM -> DmmScreen(
-                primaryValue = dmmPrimary,
-                unit = dmmUnit,
-                secondaryText = dmmSecondary,
-                trendSamples = dmmTrend,
-                isLogging = dmmLogging,
-                logCount = dmmLogEntries.size,
-                onSelectFunction = vm::selectDmmFunction,
-                onToggleHold = vm::setDmmHold,
-                onToggleRel = vm::setDmmRel,
-                onToggleAuto = vm::setDmmAuto,
-                onToggleLogging = vm::toggleDmmLogging,
-                onExportClick = { showExportDialog = true },
+            "CAL" -> CalWizardScreen(
+                state = calWizardState,
+                connected = transportState is TransportState.Connected,
+                onStartCal = vm::startCalibration,
+                onCalCommand = vm::sendCalCommand,
+                onAbortCal = vm::abortCalibration,
+                onClose = { activeSubScreen = null },
                 modifier = Modifier.weight(1f)
             )
 
-            MeterMode.GENERATOR -> GenScreen(
-                onOutputToggle = { on -> vm.sendCommand("OUTP ${if (on) 1 else 0}") },
-                onShapeSelected = { shape -> vm.sendCommand("SOUR:FUNC $shape") },
-                onFrequencyChange = { freq -> vm.sendCommand("SOUR:FREQ $freq") },
-                modifier = Modifier.weight(1f)
-            )
+            else -> when (activeMode) {
+                MeterMode.SCOPE -> ScopeScreen(
+                    frame = waveFrame,
+                    deviceState = deviceState,
+                    decodeState = decodeState,
+                    useLanczos = useLanczos,
+                    onToggleLanczos = vm::setUseLanczos,
+                    steppedZoom = steppedZoom,
+                    onToggleSteppedZoom = vm::setSteppedZoom,
+                    persistenceEnabled = persistenceEnabled,
+                    onTogglePersistence = vm::setPersistenceEnabled,
+                    onTriggerLevelChange = vm::setTriggerLevel,
+                    onChannelToggle = vm::setChannelEnabled,
+                    onChannelCouplingToggle = vm::toggleChannelCoupling,
+                    onChannelProbeChange = vm::setChannelProbe,
+                    onChannelOffsetStep = vm::stepChannelOffset,
+                    onChannelOffsetVolts = vm::setChannelOffsetVolts,
+                    onChannelOffsetReset = vm::resetChannelOffset,
+                    onScaleStep = vm::stepChannelScale,
+                    onTimeScaleStep = { dir ->
+                        vm.sendCommand("TIM:SCAL ${if (dir > 0) "UP" else "DOWN"}")
+                    },
+                    onToggleRollMode = vm::toggleRollMode,
+                    onSweepChange = vm::setTriggerSweep,
+                    onTriggerSourceChange = vm::setTriggerSource,
+                    onToggleTriggerSlope = vm::toggleTriggerSlope,
+                    onToggleTriggerNrej = vm::toggleTriggerNrej,
+                    onForceTrigger = vm::forceTrigger,
+                    onDecodeToggle = vm::setDecodeEnabled,
+                    onDecodeProtocolChange = vm::setDecodeProtocol,
+                    onDecodeBaudChange = vm::setDecodeBaud,
+                    onDecodeSourceChange = vm::setDecodeSource,
+                    onDecodeThresholdStep = vm::stepDecodeThreshold,
+                    onOpenDecodeLog = { showDecodeDialog = true },
+                    modifier = Modifier.weight(1f)
+                )
+
+                MeterMode.DMM -> DmmScreen(
+                    primaryValue = dmmPrimary,
+                    unit = dmmUnit,
+                    secondaryText = dmmSecondary,
+                    trendSamples = dmmTrend,
+                    isLogging = dmmLogging,
+                    logCount = dmmLogEntries.size,
+                    onSelectFunction = vm::selectDmmFunction,
+                    onToggleHold = vm::setDmmHold,
+                    onToggleRel = vm::setDmmRel,
+                    onToggleAuto = vm::setDmmAuto,
+                    onToggleLogging = vm::toggleDmmLogging,
+                    onExportClick = { showExportDialog = true },
+                    modifier = Modifier.weight(1f)
+                )
+
+                MeterMode.GENERATOR -> GenScreen(
+                    onOutputToggle = { on -> vm.sendCommand("OUTP ${if (on) 1 else 0}") },
+                    onShapeSelected = { shape -> vm.sendCommand("SOUR:FUNC $shape") },
+                    onFrequencyChange = { freq -> vm.sendCommand("SOUR:FREQ $freq") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 
@@ -302,6 +384,8 @@ private fun ZoyiMainScreen(
             usbDevices = usbDevices,
             bleDevices = bleDevices,
             bleScanning = bleScanning,
+            initialWifiHost = vm.prefs.lastWifiHost,
+            initialBleAddress = vm.prefs.lastBleAddress,
             onRefreshUsb = vm::refreshUsbDevices,
             onScanBle = { runWithBlePermission { vm.scanBleDevices() } },
             onConnect = { target ->
@@ -314,6 +398,41 @@ private fun ZoyiMainScreen(
                 }
             },
             onDismiss = { showConnectDialog = false }
+        )
+    }
+
+    if (showLcdShotDialog) {
+        MeterScreenshotDialog(
+            state = meterScreenshotState,
+            connected = transportState is TransportState.Connected,
+            onCapture = vm::captureMeterScreenshot,
+            onSavePng = { png ->
+                pendingLcdPng = png
+                createLcdPngLauncher.launch(DataExporter.buildFileName("lcd", "png"))
+            },
+            onSharePng = { png ->
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, DataExporter.buildFileName("lcd", "png"))
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/ZOYI")
+                        }
+                    }
+                    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Nie można utworzyć wpisu MediaStore")
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(png) }
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Udostępnij zrzut LCD"))
+                }.onFailure { err ->
+                    Toast.makeText(context, "Błąd udostępniania: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            },
+            onDismiss = { showLcdShotDialog = false }
         )
     }
 

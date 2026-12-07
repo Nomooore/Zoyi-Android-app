@@ -56,6 +56,7 @@ import com.zoyi.openosc.model.DecodeState
 import com.zoyi.openosc.model.DeviceState
 import com.zoyi.openosc.model.TriggerSweep
 import com.zoyi.openosc.model.WaveFrame
+import com.zoyi.openosc.ui.CursorMode
 import com.zoyi.openosc.ui.WaveCanvas
 import com.zoyi.openosc.ui.theme.ZoyiColors
 import kotlin.math.abs
@@ -71,11 +72,18 @@ fun ScopeScreen(
     frame: WaveFrame,
     deviceState: DeviceState,
     decodeState: DecodeState,
+    useLanczos: Boolean,
+    onToggleLanczos: (Boolean) -> Unit,
+    steppedZoom: Boolean,
+    onToggleSteppedZoom: (Boolean) -> Unit,
+    persistenceEnabled: Boolean,
+    onTogglePersistence: (Boolean) -> Unit,
     onTriggerLevelChange: (Double) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
     onChannelProbeChange: (Int, Double) -> Unit,
     onChannelOffsetStep: (Int, Int) -> Unit,
+    onChannelOffsetVolts: (Int, Double) -> Unit,
     onChannelOffsetReset: (Int) -> Unit,
     onScaleStep: (Int, Int) -> Unit,      // (ch 0/1, dir -1/+1)
     onTimeScaleStep: (Int) -> Unit,        // (dir -1/+1)
@@ -94,8 +102,12 @@ fun ScopeScreen(
     modifier: Modifier = Modifier
 ) {
     var dockVisible by remember { mutableStateOf(true) }
-    var useLanczos by remember { mutableStateOf(true) }
-    var steppedZoom by remember { mutableStateOf(false) }
+    var xyMode by remember { mutableStateOf(false) }
+    var cursorMode by remember { mutableStateOf(CursorMode.OFF) }
+    var cursorAx by remember { mutableFloatStateOf(0.25f) }
+    var cursorBx by remember { mutableFloatStateOf(0.75f) }
+    var cursorAy by remember { mutableFloatStateOf(0.30f) }
+    var cursorBy by remember { mutableFloatStateOf(0.70f) }
     var hZoom by remember { mutableFloatStateOf(1f) }
     var hPan by remember { mutableFloatStateOf(0.5f) }
 
@@ -111,9 +123,29 @@ fun ScopeScreen(
                 ScopePlotColumn(
                     frame = frame,
                     deviceState = deviceState,
+                    decodeState = decodeState,
                     dockVisible = dockVisible,
                     useLanczos = useLanczos,
                     steppedZoom = steppedZoom,
+                    xyMode = xyMode,
+                    persistenceEnabled = persistenceEnabled,
+                    cursorMode = cursorMode,
+                    cursorAx = cursorAx,
+                    cursorBx = cursorBx,
+                    cursorAy = cursorAy,
+                    cursorBy = cursorBy,
+                    onCursorChange = { ax, bx, ay, by ->
+                        cursorAx = ax
+                        cursorBx = bx
+                        cursorAy = ay
+                        cursorBy = by
+                    },
+                    onCycleCursorMode = {
+                        val entries = CursorMode.entries
+                        cursorMode = entries[(cursorMode.ordinal + 1) % entries.size]
+                    },
+                    onToggleXyMode = { xyMode = !xyMode },
+                    onTogglePersistence = { onTogglePersistence(!persistenceEnabled) },
                     hZoom = hZoom,
                     hPan = hPan,
                     onZoomPanChange = { newZoom, newPan ->
@@ -126,6 +158,7 @@ fun ScopeScreen(
                     },
                     onToggleDock = { dockVisible = !dockVisible },
                     onTriggerLevelChange = onTriggerLevelChange,
+                    onChannelOffsetVolts = onChannelOffsetVolts,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -136,9 +169,15 @@ fun ScopeScreen(
                         frame = frame,
                         decodeState = decodeState,
                         useLanczos = useLanczos,
-                        onToggleLanczos = { useLanczos = it },
+                        onToggleLanczos = onToggleLanczos,
                         steppedZoom = steppedZoom,
-                        onToggleSteppedZoom = { steppedZoom = it },
+                        onToggleSteppedZoom = onToggleSteppedZoom,
+                        xyMode = xyMode,
+                        onToggleXyMode = { xyMode = it },
+                        persistenceEnabled = persistenceEnabled,
+                        onTogglePersistence = onTogglePersistence,
+                        cursorMode = cursorMode,
+                        onCursorModeChange = { cursorMode = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
                         onChannelProbeChange = onChannelProbeChange,
@@ -169,9 +208,29 @@ fun ScopeScreen(
                 ScopePlotColumn(
                     frame = frame,
                     deviceState = deviceState,
+                    decodeState = decodeState,
                     dockVisible = dockVisible,
                     useLanczos = useLanczos,
                     steppedZoom = steppedZoom,
+                    xyMode = xyMode,
+                    persistenceEnabled = persistenceEnabled,
+                    cursorMode = cursorMode,
+                    cursorAx = cursorAx,
+                    cursorBx = cursorBx,
+                    cursorAy = cursorAy,
+                    cursorBy = cursorBy,
+                    onCursorChange = { ax, bx, ay, by ->
+                        cursorAx = ax
+                        cursorBx = bx
+                        cursorAy = ay
+                        cursorBy = by
+                    },
+                    onCycleCursorMode = {
+                        val entries = CursorMode.entries
+                        cursorMode = entries[(cursorMode.ordinal + 1) % entries.size]
+                    },
+                    onToggleXyMode = { xyMode = !xyMode },
+                    onTogglePersistence = { onTogglePersistence(!persistenceEnabled) },
                     hZoom = hZoom,
                     hPan = hPan,
                     onZoomPanChange = { newZoom, newPan ->
@@ -184,6 +243,7 @@ fun ScopeScreen(
                     },
                     onToggleDock = { dockVisible = !dockVisible },
                     onTriggerLevelChange = onTriggerLevelChange,
+                    onChannelOffsetVolts = onChannelOffsetVolts,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -194,9 +254,15 @@ fun ScopeScreen(
                         frame = frame,
                         decodeState = decodeState,
                         useLanczos = useLanczos,
-                        onToggleLanczos = { useLanczos = it },
+                        onToggleLanczos = onToggleLanczos,
                         steppedZoom = steppedZoom,
-                        onToggleSteppedZoom = { steppedZoom = it },
+                        onToggleSteppedZoom = onToggleSteppedZoom,
+                        xyMode = xyMode,
+                        onToggleXyMode = { xyMode = it },
+                        persistenceEnabled = persistenceEnabled,
+                        onTogglePersistence = onTogglePersistence,
+                        cursorMode = cursorMode,
+                        onCursorModeChange = { cursorMode = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
                         onChannelProbeChange = onChannelProbeChange,
@@ -230,27 +296,48 @@ fun ScopeScreen(
 private fun ScopePlotColumn(
     frame: WaveFrame,
     deviceState: DeviceState,
+    decodeState: DecodeState,
     dockVisible: Boolean,
     useLanczos: Boolean,
     steppedZoom: Boolean,
+    xyMode: Boolean,
+    persistenceEnabled: Boolean,
+    cursorMode: CursorMode,
+    cursorAx: Float,
+    cursorBx: Float,
+    cursorAy: Float,
+    cursorBy: Float,
+    onCursorChange: (Float, Float, Float, Float) -> Unit,
+    onCycleCursorMode: () -> Unit,
+    onToggleXyMode: () -> Unit,
+    onTogglePersistence: () -> Unit,
     hZoom: Float,
     hPan: Float,
     onZoomPanChange: (Float, Float) -> Unit,
     onResetZoom: () -> Unit,
     onToggleDock: () -> Unit,
     onTriggerLevelChange: (Double) -> Unit,
+    onChannelOffsetVolts: (Int, Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val curZoom by rememberUpdatedState(hZoom)
     val curPan by rememberUpdatedState(hPan)
     val curStepped by rememberUpdatedState(steppedZoom)
     val curTrigLevel by rememberUpdatedState(deviceState.trig.level)
+    val curFrame by rememberUpdatedState(frame)
     val curVdiv by rememberUpdatedState(frame.ch1.vdiv.takeIf { it > 0.0 } ?: 1.0)
+    val curCursorMode by rememberUpdatedState(cursorMode)
+    val curAx by rememberUpdatedState(cursorAx)
+    val curBx by rememberUpdatedState(cursorBx)
+    val curAy by rememberUpdatedState(cursorAy)
+    val curBy by rememberUpdatedState(cursorBy)
     val onZoomPanUpdated by rememberUpdatedState(onZoomPanChange)
     val onTrigUpdated by rememberUpdatedState(onTriggerLevelChange)
+    val onOffsetUpdated by rememberUpdatedState(onChannelOffsetVolts)
+    val onCursorUpdated by rememberUpdatedState(onCursorChange)
 
     Column(modifier = modifier.padding(6.dp)) {
-        // Plot area with smooth 120Hz pinch-to-zoom, horizontal pan, vertical trigger drag, and double-tap reset
+        // Plot area with smooth 120Hz pinch-to-zoom, horizontal pan, GND marker drag, cursor drag, and trigger drag
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -265,7 +352,7 @@ private fun ScopePlotColumn(
                 .pointerInput(Unit) {
                     val zoomSteps = listOf(1f, 2f, 5f, 10f, 20f)
                     var zoomAcc = 1f
-                    detectTransformGestures { _, pan, zoom, _ ->
+                    detectTransformGestures { centroid, pan, zoom, _ ->
                         var nextZoom = curZoom
                         var nextPan = curPan
 
@@ -286,12 +373,71 @@ private fun ScopePlotColumn(
                             }
                         }
 
-                        if (abs(pan.x) > 0.25f && nextZoom > 1.01f) {
-                            val deltaPan = -(pan.x / size.width) / nextZoom
-                            nextPan = (nextPan + deltaPan).coerceIn(0f, 1f)
-                        } else if (abs(zoom - 1f) <= 0.01f && abs(pan.y) > abs(pan.x) * 1.4f && abs(pan.y) > 0.5f) {
-                            val deltaVolts = -(pan.y / size.height) * 8.0 * curVdiv
-                            onTrigUpdated(curTrigLevel + deltaVolts)
+                        var handledSpecial = false
+                        if (abs(zoom - 1f) <= 0.01f && size.width > 0 && size.height > 0) {
+                            // 1) Left-edge GND marker vertical drag
+                            if (centroid.x < 64f && abs(pan.y) > 0.3f) {
+                                val h = size.height.toFloat()
+                                val ch1Y = if (curFrame.ch1.valid && curFrame.ch1.vdiv > 0.0) {
+                                    (h / 2f) - ((curFrame.ch1.offs / curFrame.ch1.vdiv).toFloat() * (h / 8f))
+                                } else Float.MAX_VALUE
+                                val ch2Y = if (curFrame.ch2.valid && curFrame.ch2.vdiv > 0.0) {
+                                    (h / 2f) - ((curFrame.ch2.offs / curFrame.ch2.vdiv).toFloat() * (h / 8f))
+                                } else Float.MAX_VALUE
+                                val chIdx = if (abs(centroid.y - ch1Y) <= abs(centroid.y - ch2Y) && curFrame.ch1.valid) 0 else if (curFrame.ch2.valid) 1 else -1
+                                if (chIdx >= 0) {
+                                    val ch = if (chIdx == 0) curFrame.ch1 else curFrame.ch2
+                                    val deltaVolts = -(pan.y / h) * 8.0 * ch.vdiv
+                                    onOffsetUpdated(chIdx, ch.offs + deltaVolts)
+                                    handledSpecial = true
+                                }
+                            }
+
+                            // 2) Cursor A/B drag
+                            if (!handledSpecial && curCursorMode != CursorMode.OFF) {
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                val touchTol = 54f
+                                val axPx = curAx * w
+                                val bxPx = curBx * w
+                                val ayPx = curAy * h
+                                val byPx = curBy * h
+
+                                if ((curCursorMode == CursorMode.TIME || curCursorMode == CursorMode.BOTH) && abs(pan.x) >= abs(pan.y) * 0.7f) {
+                                    val dA = abs(centroid.x - axPx)
+                                    val dB = abs(centroid.x - bxPx)
+                                    if (minOf(dA, dB) < touchTol) {
+                                        if (dA <= dB) {
+                                            onCursorUpdated((curAx + pan.x / w).coerceIn(0f, 1f), curBx, curAy, curBy)
+                                        } else {
+                                            onCursorUpdated(curAx, (curBx + pan.x / w).coerceIn(0f, 1f), curAy, curBy)
+                                        }
+                                        handledSpecial = true
+                                    }
+                                }
+                                if (!handledSpecial && (curCursorMode == CursorMode.VOLT || curCursorMode == CursorMode.BOTH) && abs(pan.y) > abs(pan.x) * 0.7f) {
+                                    val dA = abs(centroid.y - ayPx)
+                                    val dB = abs(centroid.y - byPx)
+                                    if (minOf(dA, dB) < touchTol) {
+                                        if (dA <= dB) {
+                                            onCursorUpdated(curAx, curBx, (curAy + pan.y / h).coerceIn(0f, 1f), curBy)
+                                        } else {
+                                            onCursorUpdated(curAx, curBx, curAy, (curBy + pan.y / h).coerceIn(0f, 1f))
+                                        }
+                                        handledSpecial = true
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!handledSpecial) {
+                            if (abs(pan.x) > 0.25f && nextZoom > 1.01f) {
+                                val deltaPan = -(pan.x / size.width) / nextZoom
+                                nextPan = (nextPan + deltaPan).coerceIn(0f, 1f)
+                            } else if (abs(zoom - 1f) <= 0.01f && abs(pan.y) > abs(pan.x) * 1.4f && abs(pan.y) > 0.5f) {
+                                val deltaVolts = -(pan.y / size.height) * 8.0 * curVdiv
+                                onTrigUpdated(curTrigLevel + deltaVolts)
+                            }
                         }
 
                         if (nextZoom != curZoom || nextPan != curPan) {
@@ -306,6 +452,14 @@ private fun ScopePlotColumn(
                 triggerLevelVolts = deviceState.trig.level,
                 hZoom = hZoom,
                 hPan = hPan,
+                xyMode = xyMode,
+                persistenceEnabled = persistenceEnabled,
+                cursorMode = cursorMode,
+                cursorAx = cursorAx,
+                cursorBx = cursorBx,
+                cursorAy = cursorAy,
+                cursorBy = cursorBy,
+                decodeState = decodeState,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -340,6 +494,24 @@ private fun ScopePlotColumn(
                         enabled = frame.ch2.valid,
                         color = ZoyiColors.Ch2Cyan
                     )
+                    OverlayMiniChip(
+                        label = if (xyMode) "XY" else "Y-T",
+                        active = xyMode,
+                        color = ZoyiColors.Ch2Cyan,
+                        onClick = onToggleXyMode
+                    )
+                    OverlayMiniChip(
+                        label = "PERS",
+                        active = persistenceEnabled,
+                        color = ZoyiColors.AccentBlue,
+                        onClick = onTogglePersistence
+                    )
+                    OverlayMiniChip(
+                        label = if (cursorMode == CursorMode.OFF) "A/B" else "A/B:${cursorMode.label}",
+                        active = cursorMode != CursorMode.OFF,
+                        color = ZoyiColors.RunGreen,
+                        onClick = onCycleCursorMode
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -373,6 +545,45 @@ private fun ScopePlotColumn(
                             fontSize = 10.sp
                         )
                     }
+                }
+            }
+
+            // Cursor readout pill (BottomStart)
+            if (cursorMode != CursorMode.OFF) {
+                val refCh = if (frame.ch1.valid) frame.ch1 else frame.ch2
+                val n = refCh.v.size.coerceAtLeast(2)
+                val visibleSpanS = ((n - 1) / hZoom.coerceAtLeast(1f)) * refCh.xinc.takeIf { it > 0.0 }.let { it ?: 1e-5 }
+                val dt = abs(cursorBx - cursorAx) * visibleSpanS
+                val freq = if (dt > 1e-12) 1.0 / dt else 0.0
+                val vdiv = refCh.vdiv.takeIf { it > 0.0 } ?: 1.0
+                val va = (0.5f - cursorAy) * 8.0 * vdiv - refCh.offs
+                val vb = (0.5f - cursorBy) * 8.0 * vdiv - refCh.offs
+                val dv = abs(vb - va)
+                val cursorText = buildString {
+                    if (cursorMode == CursorMode.TIME || cursorMode == CursorMode.BOTH) {
+                        append("Δt=${formatSi(dt, "s")}")
+                        if (freq > 0.0) append(" (${formatSi(freq, "Hz")})")
+                    }
+                    if (cursorMode == CursorMode.BOTH) append(" • ")
+                    if (cursorMode == CursorMode.VOLT || cursorMode == CursorMode.BOTH) {
+                        append("ΔV=${"%.3f".format(dv)}V (A:${"%.2f".format(va)} B:${"%.2f".format(vb)})")
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(ZoyiColors.AmoledBg.copy(alpha = 0.86f))
+                        .border(1.dp, ZoyiColors.RunGreen.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = cursorText,
+                        color = ZoyiColors.RunGreen,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
 
@@ -656,6 +867,12 @@ private fun ControlDock(
     onToggleLanczos: (Boolean) -> Unit,
     steppedZoom: Boolean,
     onToggleSteppedZoom: (Boolean) -> Unit,
+    xyMode: Boolean,
+    onToggleXyMode: (Boolean) -> Unit,
+    persistenceEnabled: Boolean,
+    onTogglePersistence: (Boolean) -> Unit,
+    cursorMode: CursorMode,
+    onCursorModeChange: (CursorMode) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
     onChannelProbeChange: (Int, Double) -> Unit,
@@ -847,6 +1064,30 @@ private fun ControlDock(
                         activeColor = ZoyiColors.Ch1Yellow,
                         onToggle = { onToggleSteppedZoom(!steppedZoom) }
                     )
+                    DockToggleRow(
+                        label = "Tryb XY (Lissajous)",
+                        checked = xyMode,
+                        activeColor = ZoyiColors.Ch2Cyan,
+                        onToggle = { onToggleXyMode(!xyMode) }
+                    )
+                    DockToggleRow(
+                        label = "Poświata (Persistence)",
+                        checked = persistenceEnabled,
+                        activeColor = ZoyiColors.AccentBlue,
+                        onToggle = { onTogglePersistence(!persistenceEnabled) }
+                    )
+                    Text("Kursory A/B", color = ZoyiColors.TextMuted, fontSize = 10.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CursorMode.entries.forEach { m ->
+                            DockChip(
+                                text = m.label,
+                                selected = cursorMode == m,
+                                activeColor = ZoyiColors.RunGreen,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onCursorModeChange(m) }
+                            )
+                        }
+                    }
                 }
 
                 3 -> {
@@ -1104,4 +1345,31 @@ private fun DockToggleRow(
         }
     }
 }
+
+@Composable
+private fun OverlayMiniChip(
+    label: String,
+    active: Boolean,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) color.copy(alpha = 0.22f) else ZoyiColors.AmoledBg.copy(alpha = 0.78f))
+            .border(1.dp, if (active) color else ZoyiColors.BorderSubtle, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (active) color else ZoyiColors.TextMuted,
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
 

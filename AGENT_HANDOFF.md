@@ -74,11 +74,9 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
 2. **Stabilność `ScpiClient.kt` i połączenia:**
    - Dodać pełny pipelining (depth=8 dla pump lane), automatyczne sprawdzanie `SYST:ERR?` po komendach `set` oraz mechanizm **resync** (`*ESE <tok>` + `*ESE?`) z `../zoyi_gui-main/core/scpiclient.cpp`.
    - Dodać automatyczne wysyłanie `SYST:PAR ON` przy połączeniu (OpenOSC ≥ 0.22.10) i **Auto-reconnect** przy przełączaniu trybów bez `SYST:PAR`.
-3. **Brakujące funkcje z aplikacji desktopowej (`../zoyi_gui-main`):**
-   - **Kursory A/B** (czas i napięcie + delta) oraz tryb **XY** i **Persistence** w `WaveCanvas.kt`.
-   - **Przeciąganie znaczników GND kanałów** bezpośrednio na lewej krawędzi `WaveCanvas`.
-   - **Nakładka zdekodowanych ramek `BUS`** bezpośrednio na wykresie `WaveCanvas` (dymki nad przebiegiem w osi czasu).
-   - **`AnalysisScreen`** (FFT `WAV:SPEC?` i Bode `BODE:STAT?` / `BODE:DATA?` z `../zoyi_gui-main/ui/analysispanel.h`).
-   - **`CalWizardScreen`** (kreator kalibracji z `../zoyi_gui-main/ui/calwizard.h`).
-   - **Zrzut ekranu samego LCD miernika (`DISP:DATA?`)** z zapisem/udostępnianiem PNG.
-   - **Zapamiętywanie ustawień użytkownika** (`DataStore`): wybór motywu Dark/Light, ostatni cel połączenia (Wi-Fi/BLE), preferencje `sin(x)/x` i `Zoom skokowy`.
+3. **Zaimplementowane w najnowszej serii (do przetestowania na żywym mierniku):**
+   - **Kursory A/B** (`Δt`, `1/Δt`, `ΔV`), tryb **XY**, **Persistence**, **przeciąganie znaczników GND** na lewej krawędzi oraz **nakładka `BUS`** w `WaveCanvas.kt` i `ScopeScreen.kt`.
+   - **`AnalysisScreen`** (`ui/analysis/AnalysisScreen.kt` — FFT `WAV:SPEC?` oraz Bode `BODE:STAT?` / `BODE:DATA?`).
+   - **`CalWizardScreen`** (`ui/cal/CalWizardScreen.kt` — kreator kalibracji `SYST:CAL:*`).
+   - **Zrzut LCD miernika (`DISP:DATA?`)** w `MeterScreenshotDialog.kt` z zapisem i udostępnianiem PNG.
+   - **Trwałe preferencje użytkownika** (`data/UserPreferences.kt` — motyw Dark/Light, `sin(x)/x`, `Zoom skokowy`, `Persistence`, ostatni cel Wi-Fi/BLE).

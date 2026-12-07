@@ -33,6 +33,7 @@ import com.zoyi.openosc.ui.theme.ZoyiColors
 fun TopInstrumentBar(
     transportState: TransportState,
     activeMode: MeterMode,
+    activeSubScreen: String?, // null, "ANALYSIS", "CAL"
     isRunning: Boolean,
     demoEnabled: Boolean,
     firmwareUpdateAvailable: Boolean,
@@ -44,6 +45,9 @@ fun TopInstrumentBar(
     onToggleDemo: () -> Unit,
     onConnectionClick: () -> Unit,
     onExportClick: () -> Unit,
+    onLcdShotClick: () -> Unit,
+    onAnalysisClick: () -> Unit,
+    onCalClick: () -> Unit,
     onFirmwareClick: () -> Unit,
     onToggleTheme: () -> Unit,
     onConsoleClick: () -> Unit,
@@ -151,6 +155,27 @@ fun TopInstrumentBar(
                 onClick = onToggleDemo
             )
         }
+
+        ActionPill(
+            label = "FFT",
+            color = ZoyiColors.Ch2Cyan,
+            filled = activeSubScreen == "ANALYSIS",
+            onClick = onAnalysisClick
+        )
+
+        ActionPill(
+            label = "CAL",
+            color = ZoyiColors.TriggerCoral,
+            filled = activeSubScreen == "CAL",
+            onClick = onCalClick
+        )
+
+        ActionPill(
+            label = "LCD",
+            color = ZoyiColors.RunGreen,
+            filled = false,
+            onClick = onLcdShotClick
+        )
 
         ActionPill(
             label = "SAVE",

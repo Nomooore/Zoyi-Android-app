@@ -51,6 +51,8 @@ fun ConnectionDialog(
     usbDevices: List<TransportTarget.Usb>,
     bleDevices: List<TransportTarget.Ble>,
     bleScanning: Boolean,
+    initialWifiHost: String = "openosc.local",
+    initialBleAddress: String = "",
     onRefreshUsb: () -> Unit,
     onScanBle: () -> Unit,
     onConnect: (TransportTarget) -> Unit,
@@ -59,8 +61,8 @@ fun ConnectionDialog(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(false) }
     var showAdvancedWifi by remember { mutableStateOf(false) }
-    var wifiHost by remember { mutableStateOf("openosc.local") }
-    var bleAddress by remember { mutableStateOf("") }
+    var wifiHost by remember(initialWifiHost) { mutableStateOf(initialWifiHost.ifBlank { "openosc.local" }) }
+    var bleAddress by remember(initialBleAddress) { mutableStateOf(initialBleAddress) }
 
     Dialog(
         onDismissRequest = onDismiss,

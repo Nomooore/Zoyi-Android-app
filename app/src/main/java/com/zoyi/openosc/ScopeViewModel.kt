@@ -1,14 +1,23 @@
 package com.zoyi.openosc
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zoyi.openosc.data.UserPreferences
 import com.zoyi.openosc.export.DataExporter
 import com.zoyi.openosc.export.DmmLogEntry
 import com.zoyi.openosc.export.ExportFormat
 import com.zoyi.openosc.firmware.FirmwareCheckState
 import com.zoyi.openosc.firmware.FirmwareUpdater
 import com.zoyi.openosc.firmware.FirmwareUploadState
+import com.zoyi.openosc.model.AnalysisParser
+import com.zoyi.openosc.model.BodeData
+import com.zoyi.openosc.model.BodePoint
+import com.zoyi.openosc.model.BodeStatus
+import com.zoyi.openosc.model.CalKind
+import com.zoyi.openosc.model.CalWizardState
 import com.zoyi.openosc.model.ChannelFrame
 import com.zoyi.openosc.model.DecodeCsvParser
 import com.zoyi.openosc.model.DecodeEvent
@@ -17,6 +26,8 @@ import com.zoyi.openosc.model.DecodeState
 import com.zoyi.openosc.model.DeviceCaps
 import com.zoyi.openosc.model.DeviceState
 import com.zoyi.openosc.model.MeterMode
+import com.zoyi.openosc.model.MeterScreenshotState
+import com.zoyi.openosc.model.SpectrumData
 import com.zoyi.openosc.model.TriggerSweep
 import com.zoyi.openosc.model.WaveBlockParser
 import com.zoyi.openosc.model.WaveFrame
@@ -36,8 +47,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.log10
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -46,6 +62,7 @@ import kotlin.random.Random
  */
 class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
+    val prefs = UserPreferences(app)
     val usbTransport = UsbCdcTransport(app)
     val wifiTransport = WifiTransport(app)
     val bleTransport = BleGattTransport(app)
@@ -57,6 +74,8 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private var trafficCollectJob: Job? = null
     private var acqLoopJob: Job? = null
     private var demoLoopJob: Job? = null
+    private var analysisPollJob: Job? = null
+    private var calPollJob: Job? = null
 
     private val _transportState = MutableStateFlow<TransportState>(TransportState.Disconnected)
     val transportState: StateFlow<TransportState> = _transportState.asStateFlow()
@@ -70,13 +89,54 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private val _demoEnabled = MutableStateFlow(false)
     val demoEnabled: StateFlow<Boolean> = _demoEnabled.asStateFlow()
 
-    private val _isDarkTheme = MutableStateFlow(true)
+    private val _isDarkTheme = MutableStateFlow(prefs.isDarkTheme)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    private val _useLanczos = MutableStateFlow(prefs.useLanczos)
+    val useLanczos: StateFlow<Boolean> = _useLanczos.asStateFlow()
+
+    private val _steppedZoom = MutableStateFlow(prefs.steppedZoom)
+    val steppedZoom: StateFlow<Boolean> = _steppedZoom.asStateFlow()
+
+    private val _persistenceEnabled = MutableStateFlow(prefs.persistenceEnabled)
+    val persistenceEnabled: StateFlow<Boolean> = _persistenceEnabled.asStateFlow()
+
+    private val _spectrumData = MutableStateFlow<SpectrumData?>(null)
+    val spectrumData: StateFlow<SpectrumData?> = _spectrumData.asStateFlow()
+
+    private val _bodeStatus = MutableStateFlow(BodeStatus())
+    val bodeStatus: StateFlow<BodeStatus> = _bodeStatus.asStateFlow()
+
+    private val _bodeData = MutableStateFlow<BodeData?>(null)
+    val bodeData: StateFlow<BodeData?> = _bodeData.asStateFlow()
+
+    private val _calWizardState = MutableStateFlow(CalWizardState())
+    val calWizardState: StateFlow<CalWizardState> = _calWizardState.asStateFlow()
+
+    private val _meterScreenshotState = MutableStateFlow(MeterScreenshotState())
+    val meterScreenshotState: StateFlow<MeterScreenshotState> = _meterScreenshotState.asStateFlow()
 
     private var lastNotifUpdateMs = 0L
 
     fun toggleTheme() {
-        _isDarkTheme.value = !_isDarkTheme.value
+        val next = !_isDarkTheme.value
+        _isDarkTheme.value = next
+        prefs.isDarkTheme = next
+    }
+
+    fun setUseLanczos(enabled: Boolean) {
+        _useLanczos.value = enabled
+        prefs.useLanczos = enabled
+    }
+
+    fun setSteppedZoom(enabled: Boolean) {
+        _steppedZoom.value = enabled
+        prefs.steppedZoom = enabled
+    }
+
+    fun setPersistenceEnabled(enabled: Boolean) {
+        _persistenceEnabled.value = enabled
+        prefs.persistenceEnabled = enabled
     }
 
     private fun refreshStatusNotification(force: Boolean = false) {
@@ -472,6 +532,21 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(target: TransportTarget) {
         disconnect()
+        when (target) {
+            is TransportTarget.WebSocket -> {
+                prefs.lastWifiHost = target.host
+                prefs.lastWifiPort = target.port
+            }
+            is TransportTarget.Tcp -> {
+                prefs.lastWifiHost = target.host
+                prefs.lastWifiPort = target.port
+            }
+            is TransportTarget.Ble -> {
+                prefs.lastBleAddress = target.address
+                prefs.lastBleName = target.name
+            }
+            is TransportTarget.Usb -> Unit
+        }
         val next: ScpiTransport = when (target) {
             is TransportTarget.Usb -> usbTransport
             is TransportTarget.WebSocket, is TransportTarget.Tcp -> wifiTransport
@@ -743,6 +818,20 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setChannelOffsetVolts(ch: Int, volts: Double) {
+        val vdiv = (if (ch == 0) _waveFrame.value.ch1.vdiv else _waveFrame.value.ch2.vdiv).takeIf { it > 0.0 } ?: 1.0
+        val clamped = volts.coerceIn(-4.0 * vdiv, 4.0 * vdiv)
+        if (ch == 0) {
+            _waveFrame.value = _waveFrame.value.copy(ch1 = _waveFrame.value.ch1.copy(offs = clamped))
+            _deviceState.value = _deviceState.value.copy(ch1 = _deviceState.value.ch1.copy(offs = clamped))
+            sendCommand("CHAN1:OFFS %.4f".format(Locale.US, clamped), coalesceKey = "CH1_OFFS")
+        } else {
+            _waveFrame.value = _waveFrame.value.copy(ch2 = _waveFrame.value.ch2.copy(offs = clamped))
+            _deviceState.value = _deviceState.value.copy(ch2 = _deviceState.value.ch2.copy(offs = clamped))
+            sendCommand("CHAN2:OFFS %.4f".format(Locale.US, clamped), coalesceKey = "CH2_OFFS")
+        }
+    }
+
     fun resetChannelOffset(ch: Int) {
         if (ch == 0) {
             _waveFrame.value = _waveFrame.value.copy(ch1 = _waveFrame.value.ch1.copy(offs = 0.0))
@@ -861,6 +950,205 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         _decodeState.value = _decodeState.value.copy(thresholdMv = next)
         val ch = _decodeState.value.sourceCh + 1
         sendCommand("DEC:THR:CHAN$ch $next", coalesceKey = "DEC_THR")
+    }
+
+    // ---- Analysis (FFT WAV:SPEC? & Bode BODE:STAT? / BODE:DATA?) ----
+
+    fun setAnalysisPolling(active: Boolean, tabIndex: Int) {
+        analysisPollJob?.cancel()
+        analysisPollJob = null
+        if (!active) return
+
+        analysisPollJob = viewModelScope.launch {
+            while (isActive) {
+                val client = scpiClient
+                if (client != null && _transportState.value is TransportState.Connected) {
+                    if (tabIndex == 0) {
+                        runCatching {
+                            val raw = client.queryRaw("WAV:SPEC?", timeoutMs = 2000L, quiet = true)
+                            AnalysisParser.parseSpectrum(raw)?.let { _spectrumData.value = it }
+                        }
+                    } else {
+                        runCatching {
+                            val statText = client.queryText("BODE:STAT?", timeoutMs = 1500L, quiet = true)
+                            val st = AnalysisParser.parseBodeStatus(statText)
+                            if (st != null) {
+                                _bodeStatus.value = st
+                                val prev = _bodeData.value
+                                if (st.sweepId != 0 && (prev == null || prev.sweepId != st.sweepId || prev.points.size < st.measuredPoints)) {
+                                    val raw = client.queryRaw("BODE:DATA?", timeoutMs = 2500L, quiet = true)
+                                    AnalysisParser.parseBodeData(raw)?.let { _bodeData.value = it }
+                                }
+                            }
+                        }
+                    }
+                } else if (_demoEnabled.value) {
+                    if (tabIndex == 0) {
+                        _spectrumData.value = createDemoSpectrum()
+                    } else {
+                        _bodeStatus.value = BodeStatus(state = "DEMO", totalPoints = 41, measuredPoints = 41, sweepId = 1)
+                        _bodeData.value = createDemoBode()
+                    }
+                }
+                delay(600L)
+            }
+        }
+    }
+
+    fun refreshSpectrum() {
+        val client = scpiClient
+        if (client != null && _transportState.value is TransportState.Connected) {
+            viewModelScope.launch {
+                runCatching {
+                    val raw = client.queryRaw("WAV:SPEC?", timeoutMs = 2000L, quiet = true)
+                    AnalysisParser.parseSpectrum(raw)?.let { _spectrumData.value = it }
+                }
+            }
+        } else if (_demoEnabled.value) {
+            _spectrumData.value = createDemoSpectrum()
+        }
+    }
+
+    fun sendBodeAction(action: String) {
+        sendCommand("BODE:ACT $action")
+    }
+
+    private fun createDemoSpectrum(): SpectrumData {
+        val bins = 128
+        val binHz = 250.0
+        val freqs = FloatArray(bins - 1) { k -> ((k + 1) * binHz).toFloat() }
+        val mags = FloatArray(bins - 1) { k ->
+            val f = freqs[k]
+            when {
+                f in 900f..1150f -> -3.0f
+                f in 2900f..3150f -> -16.5f
+                f in 4900f..5150f -> -24.0f
+                else -> (-74.0 + (k % 7) * 1.4).toFloat()
+            }
+        }
+        return SpectrumData(
+            rev = 1,
+            channel = 1,
+            bins = bins,
+            binHz = binHz,
+            peakHz = 1000.0,
+            voltsPerCode = 0.0375,
+            window = "Hann",
+            averaged = "4",
+            freqsHz = freqs,
+            magsDb = mags,
+            unit = "dBV",
+            valid = true
+        )
+    }
+
+    private fun createDemoBode(): BodeData {
+        val pts = (0..40).map { i ->
+            val f = 100.0 * Math.pow(10.0, i / 10.0) // 100 Hz .. 1 MHz
+            val fc = 10_000.0
+            val ratio = f / fc
+            val gain = (-10.0 * log10(1.0 + ratio * ratio)).toFloat()
+            val phase = (-atan(ratio) * 180.0 / PI).toFloat()
+            BodePoint(freqHz = f.toFloat(), gainDb = gain, phaseDeg = phase, valid = true)
+        }
+        return BodeData(sweepId = 1, points = pts, invalidCount = 0)
+    }
+
+    // ---- Calibration Wizard (SYST:CAL:*) ----
+
+    fun startCalibration(kind: CalKind, ch: Int, vdivVolts: Double, refVolts: Double) {
+        val client = scpiClient ?: return
+        calPollJob?.cancel()
+        val cmd = when (kind) {
+            CalKind.ZERO_HARD -> "SYST:CAL:ZERO HARD"
+            CalKind.ZERO_SOFT -> "SYST:CAL:ZERO SOFT"
+            CalKind.GAIN -> "SYST:CAL:GAIN $ch,${"%.4f".format(Locale.US, vdivVolts)},${"%.4f".format(Locale.US, refVolts)}"
+            CalKind.INTERLEAVE -> "SYST:CAL:INT"
+        }
+        _calWizardState.value = _calWizardState.value.copy(
+            active = true,
+            kind = kind,
+            meterState = "RUN",
+            result = "",
+            progressPct = 0,
+            detailText = "Wysyłanie $cmd...",
+            gainChannel = ch,
+            gainRefVolts = refVolts,
+            errorText = null
+        )
+
+        calPollJob = viewModelScope.launch {
+            runCatching {
+                client.send("WAV:SNAP")
+                client.send(cmd)
+            }.onFailure { err ->
+                _calWizardState.value = _calWizardState.value.copy(active = false, errorText = err.message)
+                return@launch
+            }
+
+            while (isActive) {
+                delay(500L)
+                val reply = runCatching { client.queryText("SYST:CAL:STAT?", timeoutMs = 1500L, quiet = true) }.getOrNull()
+                if (reply != null) {
+                    val f = reply.trim().split(',')
+                    if (f.size >= 5) {
+                        val mState = f[1].trim()
+                        val res = f[2].trim()
+                        val pct = f[3].trim().toIntOrNull() ?: 0
+                        val extra = when {
+                            mState == "REVIEW" && f.size >= 8 -> "Proponowany gain: ${f[5]} (obecny ${f[6]}), rozpiętość ${f[7]} kodów"
+                            kind == CalKind.INTERLEAVE && mState == "IDLE" && f.size >= 8 -> "Offset: ${f[5]} kodów przy ${f[7]} MHz"
+                            else -> ""
+                        }
+                        val done = mState == "IDLE" && res.isNotEmpty()
+                        _calWizardState.value = _calWizardState.value.copy(
+                            active = !done,
+                            meterState = mState,
+                            result = res,
+                            progressPct = pct,
+                            detailText = extra
+                        )
+                        if (done) break
+                    }
+                }
+            }
+        }
+    }
+
+    fun sendCalCommand(cmd: String) {
+        sendCommand(cmd)
+    }
+
+    fun abortCalibration() {
+        calPollJob?.cancel()
+        calPollJob = null
+        sendCommand("SYST:CAL:ABOR")
+        _calWizardState.value = _calWizardState.value.copy(active = false, meterState = "IDLE", detailText = "Przerwano kalibrację")
+    }
+
+    // ---- Meter LCD Screenshot (DISP:DATA?) ----
+
+    fun captureMeterScreenshot() {
+        val client = scpiClient
+        if (client == null || _transportState.value !is TransportState.Connected) {
+            _meterScreenshotState.value = MeterScreenshotState(error = "Brak połączenia z miernikiem")
+            return
+        }
+        viewModelScope.launch {
+            _meterScreenshotState.value = MeterScreenshotState(loading = true)
+            runCatching {
+                val bmpBytes = client.queryRaw("DISP:DATA?", timeoutMs = 5000L, quiet = true)
+                val bitmap = BitmapFactory.decodeByteArray(bmpBytes, 0, bmpBytes.size)
+                    ?: error("Nieprawidłowy obraz z miernika (${bmpBytes.size} B)")
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                out.toByteArray()
+            }.onSuccess { png ->
+                _meterScreenshotState.value = MeterScreenshotState(pngBytes = png)
+            }.onFailure { err ->
+                _meterScreenshotState.value = MeterScreenshotState(error = err.message ?: "Błąd DISP:DATA?")
+            }
+        }
     }
 
     override fun onCleared() {
