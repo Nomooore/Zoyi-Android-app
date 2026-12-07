@@ -39,6 +39,7 @@ fun TopInstrumentBar(
     onSingle: () -> Unit,
     onAuto: () -> Unit,
     onConnectionClick: () -> Unit,
+    onConsoleClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -134,6 +135,13 @@ fun TopInstrumentBar(
                 onClick = onAuto
             )
         }
+
+        ActionPill(
+            label = ">_",
+            color = ZoyiColors.TextMuted,
+            filled = false,
+            onClick = onConsoleClick
+        )
     }
 }
 

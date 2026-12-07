@@ -1,11 +1,16 @@
 package com.zoyi.openosc
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +22,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zoyi.openosc.model.MeterMode
 import com.zoyi.openosc.transport.TransportState
+import com.zoyi.openosc.transport.TransportTarget
 import com.zoyi.openosc.ui.ConnectionDialog
 import com.zoyi.openosc.ui.components.ScpiConsoleDialog
 import com.zoyi.openosc.ui.components.TopInstrumentBar
@@ -48,6 +56,7 @@ class MainActivity : ComponentActivity() {
 private fun ZoyiMainScreen(
     vm: ScopeViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val transportState by vm.transportState.collectAsState()
     val activeMode by vm.activeMode.collectAsState()
     val isRunning by vm.isRunning.collectAsState()
@@ -64,6 +73,39 @@ private fun ZoyiMainScreen(
 
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
+    var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val requiredBlePermissions = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    val blePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.all { it }) {
+            pendingBleAction?.invoke()
+        }
+        pendingBleAction = null
+    }
+
+    fun runWithBlePermission(action: () -> Unit) {
+        val allGranted = requiredBlePermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (allGranted) {
+            action()
+        } else {
+            pendingBleAction = action
+            blePermissionLauncher.launch(requiredBlePermissions)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -86,7 +128,8 @@ private fun ZoyiMainScreen(
                     vm.refreshUsbDevices()
                     showConnectDialog = true
                 }
-            }
+            },
+            onConsoleClick = { showConsoleDialog = true }
         )
 
         when (activeMode) {
@@ -131,10 +174,14 @@ private fun ZoyiMainScreen(
             bleDevices = bleDevices,
             bleScanning = bleScanning,
             onRefreshUsb = vm::refreshUsbDevices,
-            onScanBle = vm::scanBleDevices,
+            onScanBle = { runWithBlePermission { vm.scanBleDevices() } },
             onConnect = { target ->
                 showConnectDialog = false
-                vm.connect(target)
+                if (target is TransportTarget.Ble) {
+                    runWithBlePermission { vm.connect(target) }
+                } else {
+                    vm.connect(target)
+                }
             },
             onDismiss = { showConnectDialog = false }
         )

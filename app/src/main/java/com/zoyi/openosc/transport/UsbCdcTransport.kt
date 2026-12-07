@@ -1,7 +1,13 @@
 package com.zoyi.openosc.transport
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.ProbeTable
 import com.hoho.android.usbserial.driver.UsbSerialPort
@@ -15,12 +21,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * USB CDC-ACM transport using Android USB Host API + usb-serial-for-android.
  * ZOYI ZT703S / ZT706S uses STMicroelectronics CDC VID=0x0483, PID=0x572A.
- * Matches desktop ScpiClient serial framing: 115200 8N1, DTR=true, 200 ms settle.
+ * Automatically requests USB Host permission when needed.
  */
 class UsbCdcTransport(
     private val context: Context
@@ -32,6 +41,7 @@ class UsbCdcTransport(
         private const val BAUD_RATE = 115200
         private const val WRITE_TIMEOUT_MS = 1000
         private const val DTR_SETTLE_MS = 200L
+        private const val ACTION_USB_PERMISSION = "com.zoyi.openosc.USB_PERMISSION"
 
         fun createProber(): UsbSerialProber {
             val table = ProbeTable()
@@ -63,6 +73,57 @@ class UsbCdcTransport(
         }
     }
 
+    private suspend fun requestUsbPermission(usbManager: UsbManager, device: UsbDevice): Boolean {
+        if (usbManager.hasPermission(device)) return true
+
+        val granted = withTimeoutOrNull(30_000L) {
+            suspendCancellableCoroutine { cont ->
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        if (intent?.action == ACTION_USB_PERMISSION) {
+                            try {
+                                context.unregisterReceiver(this)
+                            } catch (_: Exception) {
+                            }
+                            val ok = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                            if (cont.isActive) cont.resume(ok)
+                        }
+                    }
+                }
+
+                val filter = IntentFilter(ACTION_USB_PERMISSION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    context.registerReceiver(receiver, filter)
+                }
+
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_MUTABLE
+                } else {
+                    0
+                }
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    0,
+                    Intent(ACTION_USB_PERMISSION).setPackage(context.packageName),
+                    flags
+                )
+
+                cont.invokeOnCancellation {
+                    try {
+                        context.unregisterReceiver(receiver)
+                    } catch (_: Exception) {
+                    }
+                }
+
+                usbManager.requestPermission(device, pi)
+            }
+        }
+        return granted == true
+    }
+
     override suspend fun connect(target: TransportTarget) {
         val usbTarget = target as? TransportTarget.Usb
             ?: throw IllegalArgumentException("UsbCdcTransport requires TransportTarget.Usb")
@@ -74,18 +135,20 @@ class UsbCdcTransport(
                 val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
                 val driver = createProber().findAllDrivers(usbManager)
                     .firstOrNull { it.device.deviceName == usbTarget.deviceName }
-                    ?: throw IllegalStateException("USB device not found: ${usbTarget.deviceName}")
+                    ?: throw IllegalStateException("Nie znaleziono urządzenia USB: ${usbTarget.deviceName}")
 
                 if (!usbManager.hasPermission(driver.device)) {
-                    // Caller / UI must request UsbManager.requestPermission(...) first.
-                    throw SecurityException("Missing USB permission for ${usbTarget.deviceName}")
+                    val granted = requestUsbPermission(usbManager, driver.device)
+                    if (!granted) {
+                        throw SecurityException("Brak zgody USB dla ${usbTarget.deviceName}")
+                    }
                 }
 
                 val connection = usbManager.openDevice(driver.device)
-                    ?: throw IllegalStateException("Failed to open USB device")
+                    ?: throw IllegalStateException("Nie udało się otworzyć urządzenia USB")
 
                 val serialPort = driver.ports.firstOrNull()
-                    ?: throw IllegalStateException("No CDC-ACM port on device")
+                    ?: throw IllegalStateException("Brak portu CDC-ACM w urządzeniu")
 
                 serialPort.open(connection)
                 serialPort.setParameters(BAUD_RATE, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
@@ -103,7 +166,7 @@ class UsbCdcTransport(
                 _state.value = TransportState.Connected(usbTarget)
             } catch (e: Exception) {
                 closeInternal()
-                _state.value = TransportState.Failed(e.message ?: "USB connect failed")
+                _state.value = TransportState.Failed(e.message ?: "Błąd połączenia USB")
             }
         }
     }
@@ -114,7 +177,7 @@ class UsbCdcTransport(
             p.write(bytes, WRITE_TIMEOUT_MS)
             true
         } catch (e: Exception) {
-            _state.value = TransportState.Failed(e.message ?: "USB write error")
+            _state.value = TransportState.Failed(e.message ?: "Błąd zapisu USB")
             false
         }
     }
@@ -143,6 +206,6 @@ class UsbCdcTransport(
 
     override fun onRunError(e: Exception) {
         closeInternal()
-        _state.value = TransportState.Failed(e.message ?: "USB I/O error")
+        _state.value = TransportState.Failed(e.message ?: "Błąd odczytu USB")
     }
 }

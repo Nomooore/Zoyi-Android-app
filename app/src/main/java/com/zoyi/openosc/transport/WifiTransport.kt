@@ -1,5 +1,8 @@
 package com.zoyi.openosc.transport
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,13 +35,11 @@ import javax.net.SocketFactory
  * - WebSocket: ws://<host>:5026/scpi (recommended for OpenOSC ESP32-C3 STA mode)
  * - Raw TCP: tcp://<host>:5025
  *
- * TODO (Android-specific):
- * 1. Add NsdManager mDNS discovery for `_scpi-raw._tcp` / `_ws._tcp` / `openosc.local`.
- * 2. When connecting to OpenOSC AP mode (192.168.4.1, no internet), bind SocketFactory
- *    to the Wi-Fi Network via ConnectivityManager so Android doesn't route over cellular.
+ * Automatically binds sockets to the active TRANSPORT_WIFI network when available,
+ * ensuring AP mode (192.168.4.1 without internet) works even when mobile data (5G/LTE) is on.
  */
 class WifiTransport(
-    private val socketFactory: SocketFactory = SocketFactory.getDefault()
+    private val context: Context? = null
 ) : ScpiTransport {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -51,16 +52,24 @@ class WifiTransport(
 
     override val isWireless: Boolean = true
 
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .pingInterval(5, TimeUnit.SECONDS) // matches kWsPingMs = 5000 in scpiclient.h
-        .socketFactory(socketFactory)
-        .build()
-
     private var webSocket: WebSocket? = null
     private var tcpSocket: Socket? = null
     private var tcpOut: OutputStream? = null
     private var tcpReadJob: Job? = null
+
+    private fun resolveWifiSocketFactory(): SocketFactory {
+        val ctx = context ?: return SocketFactory.getDefault()
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return SocketFactory.getDefault()
+        @Suppress("DEPRECATION")
+        for (net in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(net) ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                return net.socketFactory
+            }
+        }
+        return SocketFactory.getDefault()
+    }
 
     override suspend fun connect(target: TransportTarget) {
         disconnect()
@@ -74,8 +83,15 @@ class WifiTransport(
     }
 
     private fun connectWebSocket(target: TransportTarget.WebSocket) {
+        val factory = resolveWifiSocketFactory()
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .pingInterval(5, TimeUnit.SECONDS)
+            .socketFactory(factory)
+            .build()
+
         val request = Request.Builder().url(target.url).build()
-        webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 _state.value = TransportState.Connected(target)
             }
@@ -101,7 +117,8 @@ class WifiTransport(
 
     private suspend fun connectTcp(target: TransportTarget.Tcp) = withContext(Dispatchers.IO) {
         try {
-            val sock = socketFactory.createSocket()
+            val factory = resolveWifiSocketFactory()
+            val sock = factory.createSocket()
             sock.tcpNoDelay = true
             sock.connect(InetSocketAddress(target.host, target.port), 5000)
             tcpSocket = sock

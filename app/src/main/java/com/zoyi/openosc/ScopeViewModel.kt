@@ -36,7 +36,7 @@ import kotlin.random.Random
 class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
     val usbTransport = UsbCdcTransport(app)
-    val wifiTransport = WifiTransport()
+    val wifiTransport = WifiTransport(app)
     val bleTransport = BleGattTransport(app)
 
     private var activeTransport: ScpiTransport = usbTransport
@@ -280,6 +280,15 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         acqLoopJob = viewModelScope.launch {
+            runCatching { client.queryText("*IDN?", timeoutMs = 1500L, quiet = false) }
+            runCatching {
+                val modeStr = client.queryText("SYST:MODE?", timeoutMs = 1500L, quiet = false).trim().uppercase()
+                when {
+                    modeStr.contains("DMM") -> _activeMode.value = MeterMode.DMM
+                    modeStr.contains("GEN") -> _activeMode.value = MeterMode.GENERATOR
+                    modeStr.contains("SCOP") -> _activeMode.value = MeterMode.SCOPE
+                }
+            }
             pump.probeCapabilities()
             _caps.value = pump.caps.value
 
@@ -290,23 +299,71 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             while (isActive && _transportState.value is TransportState.Connected) {
-                if (_activeMode.value == MeterMode.SCOPE && _isRunning.value) {
-                    runCatching {
-                        val raw = client.queryRaw(frameCmd, timeoutMs = 2500L, quiet = true)
-                        WaveBlockParser.parseBlock(raw).onSuccess { parsed ->
-                            _waveFrame.value = _waveFrame.value.copy(
-                                stampMs = System.currentTimeMillis(),
-                                seq = parsed.seq,
-                                ch1 = parsed.ch1,
-                                ch2 = parsed.ch2
-                            )
+                when (_activeMode.value) {
+                    MeterMode.SCOPE -> {
+                        if (_isRunning.value) {
+                            runCatching {
+                                val raw = client.queryRaw(frameCmd, timeoutMs = 2500L, quiet = true)
+                                WaveBlockParser.parseBlock(raw).onSuccess { parsed ->
+                                    _waveFrame.value = _waveFrame.value.copy(
+                                        stampMs = System.currentTimeMillis(),
+                                        seq = parsed.seq,
+                                        ch1 = parsed.ch1,
+                                        ch2 = parsed.ch2
+                                    )
+                                }
+                            }
+                            delay(if (transport.isWireless) 60L else 16L)
+                        } else {
+                            delay(150L)
                         }
                     }
-                    delay(if (transport.isWireless) 60L else 16L)
-                } else {
-                    delay(150L)
+
+                    MeterMode.DMM -> {
+                        runCatching {
+                            val res = client.queryText("SYST:DMM:RES?", timeoutMs = 1500L, quiet = true)
+                            applyLiveDmmResult(res)
+                        }
+                        delay(250L)
+                    }
+
+                    MeterMode.GENERATOR -> delay(250L)
                 }
             }
+        }
+    }
+
+    private fun applyLiveDmmResult(text: String) {
+        val p = text.split(',')
+        if (p.size < 10) return
+        val fn = p[0].toIntOrNull() ?: return
+        val value = p[1].toDoubleOrNull()
+        val health = p[2].toIntOrNull() ?: 0
+        val unit = when (fn) {
+            0, 1, 4, 8, 9 -> "V"
+            2, 3 -> "Ω"
+            5 -> "F"
+            6, 7, 10, 11 -> "A"
+            12 -> "°C"
+            else -> ""
+        }
+
+        if (health == 6) {
+            _dmmPrimary.value = "OL"
+            _dmmUnit.value = unit
+            return
+        }
+
+        if (value != null && value.isFinite()) {
+            val formatted = if (fn == 12) "%.1f".format(value) else "%.4g".format(value)
+            _dmmPrimary.value = formatted
+            _dmmUnit.value = unit
+            val updated = (_dmmTrend.value + value.toFloat()).takeLast(120)
+            _dmmTrend.value = updated
+            val tMin = updated.minOrNull() ?: value.toFloat()
+            val tMax = updated.maxOrNull() ?: value.toFloat()
+            val tAvg = updated.average().toFloat()
+            _dmmSecondary.value = "MIN %.3f   MAX %.3f   AVG %.3f".format(tMin, tMax, tAvg)
         }
     }
 
@@ -323,7 +380,13 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     fun sendCommand(cmd: String, coalesceKey: String? = null) {
         val client = scpiClient ?: return
         viewModelScope.launch {
-            runCatching { client.command(cmd, coalesceKey = coalesceKey) }
+            runCatching {
+                if (cmd.trimEnd().endsWith("?")) {
+                    client.queryText(cmd, quiet = false)
+                } else {
+                    client.command(cmd, coalesceKey = coalesceKey)
+                }
+            }
         }
     }
 
