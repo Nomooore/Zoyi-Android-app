@@ -47,6 +47,7 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
   - `ui/components/TopInstrumentBar.kt` – kompaktowy pasek ze statusem połączenia, przełącznikiem `SCOP`/`DMM`/`GEN`, `RUN`/`STOP`, `SING`, `AUTO`, przyciskiem **`DEMO`** (OFF/ON) oraz konsolą SCPI `>_`.
   - `ui/components/ScpiConsoleDialog.kt` – podgląd ruchu SCPI na żywo + ręczne wysyłanie komend i zapytań (`?`).
   - `ui/components/DecodeLogDialog.kt` – tabela zdekodowanych ramek (czas, typ, HEX, ASCII).
+  - `ui/components/ExportDialog.kt` + `export/DataExporter.kt` – zbieranie danych DMM (`REC ●` do 50 000 próbek) oraz eksport przez Android SAF (`CreateDocument`) do formatów **CSV**, **JSON** (przebiegi / logi DMM / dekoder `BUS`) i **PNG 1080p** (renderowany zrzut wykresu oscyloskopu).
   - `ui/scope/ScopeScreen.kt` – responsywny ekran oscyloskopu (Landscape: `232.dp` `ControlDock` po prawej; Portrait: na dole):
     - Płynny 120 Hz **pinch-to-zoom** (tryb ciągły lub **skokowy 1-2-5**), **pan w poziomie**, **przeciąganie poziomu wyzwalania w pionie**, **double-tap reset** (zaimplementowane poprawnie przez `pointerInput(Unit)` + `rememberUpdatedState`).
     - `OverviewStrip` zsynchronizowany z zoomem/panem.

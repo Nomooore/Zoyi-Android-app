@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,11 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zoyi.openosc.export.DataExporter
+import com.zoyi.openosc.export.ExportFormat
 import com.zoyi.openosc.model.MeterMode
 import com.zoyi.openosc.transport.TransportState
 import com.zoyi.openosc.transport.TransportTarget
 import com.zoyi.openosc.ui.ConnectionDialog
 import com.zoyi.openosc.ui.components.DecodeLogDialog
+import com.zoyi.openosc.ui.components.ExportDialog
 import com.zoyi.openosc.ui.components.ScpiConsoleDialog
 import com.zoyi.openosc.ui.components.TopInstrumentBar
 import com.zoyi.openosc.ui.dmm.DmmScreen
@@ -72,12 +76,35 @@ private fun ZoyiMainScreen(
     val dmmUnit by vm.dmmUnit.collectAsState()
     val dmmSecondary by vm.dmmSecondary.collectAsState()
     val dmmTrend by vm.dmmTrend.collectAsState()
+    val dmmLogging by vm.dmmLogging.collectAsState()
+    val dmmLogEntries by vm.dmmLogEntries.collectAsState()
     val decodeState by vm.decodeState.collectAsState()
 
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
     var showDecodeDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var pendingExportFormat by remember { mutableStateOf<ExportFormat?>(null) }
     var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val fmt = pendingExportFormat
+        pendingExportFormat = null
+        if (uri != null && fmt != null) {
+            runCatching {
+                val bytes = vm.buildExportBytes(fmt)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                }
+            }.onSuccess {
+                Toast.makeText(context, "Zapisano (${fmt.extension.uppercase()})", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "Błąd zapisu: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val requiredBlePermissions = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -135,6 +162,7 @@ private fun ZoyiMainScreen(
                     showConnectDialog = true
                 }
             },
+            onExportClick = { showExportDialog = true },
             onConsoleClick = { showConsoleDialog = true }
         )
 
@@ -173,10 +201,14 @@ private fun ZoyiMainScreen(
                 unit = dmmUnit,
                 secondaryText = dmmSecondary,
                 trendSamples = dmmTrend,
+                isLogging = dmmLogging,
+                logCount = dmmLogEntries.size,
                 onSelectFunction = vm::selectDmmFunction,
                 onToggleHold = vm::setDmmHold,
                 onToggleRel = vm::setDmmRel,
                 onToggleAuto = vm::setDmmAuto,
+                onToggleLogging = vm::toggleDmmLogging,
+                onExportClick = { showExportDialog = true },
                 modifier = Modifier.weight(1f)
             )
 
@@ -220,6 +252,25 @@ private fun ZoyiMainScreen(
         DecodeLogDialog(
             decodeState = decodeState,
             onDismiss = { showDecodeDialog = false }
+        )
+    }
+
+    if (showExportDialog) {
+        ExportDialog(
+            activeMode = activeMode,
+            dmmLogCount = dmmLogEntries.size.takeIf { it > 0 } ?: dmmTrend.size,
+            decodeEventCount = decodeState.events.size,
+            onSelectFormat = { fmt ->
+                showExportDialog = false
+                pendingExportFormat = fmt
+                val prefix = when (fmt) {
+                    ExportFormat.SCOPE_CSV, ExportFormat.SCOPE_JSON, ExportFormat.SCOPE_PNG -> "scope"
+                    ExportFormat.DMM_CSV, ExportFormat.DMM_JSON -> "dmm"
+                    ExportFormat.DECODE_CSV -> "decode"
+                }
+                createDocumentLauncher.launch(DataExporter.buildFileName(prefix, fmt.extension))
+            },
+            onDismiss = { showExportDialog = false }
         )
     }
 }

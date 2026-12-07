@@ -41,6 +41,7 @@ fun TopInstrumentBar(
     onAuto: () -> Unit,
     onToggleDemo: () -> Unit,
     onConnectionClick: () -> Unit,
+    onExportClick: () -> Unit,
     onConsoleClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -146,6 +147,13 @@ fun TopInstrumentBar(
                 onClick = onToggleDemo
             )
         }
+
+        ActionPill(
+            label = "SAVE",
+            color = ZoyiColors.AccentBlue,
+            filled = false,
+            onClick = onExportClick
+        )
 
         ActionPill(
             label = ">_",

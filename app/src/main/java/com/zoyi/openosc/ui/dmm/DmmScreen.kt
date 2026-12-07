@@ -75,10 +75,14 @@ fun DmmScreen(
     unit: String = "",
     secondaryText: String = "Rozłączono",
     trendSamples: List<Float> = emptyList(),
+    isLogging: Boolean = false,
+    logCount: Int = 0,
     onSelectFunction: (String) -> Unit = {},
     onToggleHold: (Boolean) -> Unit = {},
     onToggleRel: (Boolean) -> Unit = {},
     onToggleAuto: (Boolean) -> Unit = {},
+    onToggleLogging: () -> Unit = {},
+    onExportClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var category by remember { mutableStateOf(DmmCategory.VOLT) }
@@ -290,6 +294,27 @@ fun DmmScreen(
                     rel = !rel
                     onToggleRel(rel)
                 }
+            }
+
+            // Data Logger REC + Export row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DmmTogglePill(
+                    label = if (isLogging) "REC ● ($logCount)" else "REC ●",
+                    active = isLogging,
+                    color = ZoyiColors.StopRed,
+                    modifier = Modifier.weight(1.4f),
+                    onClick = onToggleLogging
+                )
+                DmmTogglePill(
+                    label = "Zapisz / Eksport",
+                    active = logCount > 0 || trendSamples.isNotEmpty(),
+                    color = ZoyiColors.AccentBlue,
+                    modifier = Modifier.weight(1f),
+                    onClick = onExportClick
+                )
             }
 
             // Symmetrical 8-category Instrument Grid

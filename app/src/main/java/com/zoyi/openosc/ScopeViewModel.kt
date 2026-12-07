@@ -3,6 +3,9 @@ package com.zoyi.openosc
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zoyi.openosc.export.DataExporter
+import com.zoyi.openosc.export.DmmLogEntry
+import com.zoyi.openosc.export.ExportFormat
 import com.zoyi.openosc.model.ChannelFrame
 import com.zoyi.openosc.model.DecodeCsvParser
 import com.zoyi.openosc.model.DecodeEvent
@@ -102,6 +105,13 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private val _dmmTrend = MutableStateFlow<List<Float>>(emptyList())
     val dmmTrend: StateFlow<List<Float>> = _dmmTrend.asStateFlow()
 
+    private val _dmmLogging = MutableStateFlow(false)
+    val dmmLogging: StateFlow<Boolean> = _dmmLogging.asStateFlow()
+
+    private val _dmmLogEntries = MutableStateFlow<List<DmmLogEntry>>(emptyList())
+    val dmmLogEntries: StateFlow<List<DmmLogEntry>> = _dmmLogEntries.asStateFlow()
+
+    private var dmmLogStartMs = 0L
     private var dmmHold = false
     private var dmmRel = false
     private var dmmRelZero = 0.0
@@ -112,6 +122,59 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         startDemoLoop()
+    }
+
+    fun toggleDmmLogging() {
+        val next = !_dmmLogging.value
+        if (next) {
+            dmmLogStartMs = System.currentTimeMillis()
+            _dmmLogEntries.value = emptyList()
+        }
+        _dmmLogging.value = next
+    }
+
+    private fun recordDmmSample(fnName: String, textVal: String, numVal: Double?, unit: String) {
+        if (!_dmmLogging.value) return
+        val now = System.currentTimeMillis()
+        val elapsed = (now - dmmLogStartMs) / 1000.0
+        val entry = DmmLogEntry(
+            timestampMs = now,
+            elapsedSec = elapsed,
+            functionName = fnName,
+            valueText = textVal,
+            numericValue = numVal,
+            unit = unit
+        )
+        _dmmLogEntries.value = (_dmmLogEntries.value + entry).takeLast(50_000)
+    }
+
+    fun buildExportBytes(format: ExportFormat): ByteArray {
+        return when (format) {
+            ExportFormat.SCOPE_CSV -> DataExporter.exportScopeCsv(_waveFrame.value, _deviceState.value)
+            ExportFormat.SCOPE_JSON -> DataExporter.exportScopeJson(_waveFrame.value, _deviceState.value)
+            ExportFormat.SCOPE_PNG -> DataExporter.exportScopePng(_waveFrame.value, _deviceState.value)
+            ExportFormat.DMM_CSV -> DataExporter.exportDmmCsv(effectiveDmmLog())
+            ExportFormat.DMM_JSON -> DataExporter.exportDmmJson(effectiveDmmLog())
+            ExportFormat.DECODE_CSV -> DataExporter.exportDecodeCsv(_decodeState.value)
+        }
+    }
+
+    private fun effectiveDmmLog(): List<DmmLogEntry> {
+        val logged = _dmmLogEntries.value
+        if (logged.isNotEmpty()) return logged
+        val now = System.currentTimeMillis()
+        val fn = _dmmFunction.value
+        val unit = _dmmUnit.value
+        return _dmmTrend.value.mapIndexed { idx, v ->
+            DmmLogEntry(
+                timestampMs = now - (_dmmTrend.value.size - idx) * 250L,
+                elapsedSec = idx * 0.25,
+                functionName = fn,
+                valueText = "%.4f".format(v),
+                numericValue = v.toDouble(),
+                unit = unit
+            )
+        }
     }
 
     fun toggleDemoMode() {
@@ -241,8 +304,10 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         val displayVal = if (dmmRel) raw - dmmRelZero else raw
 
         if (!dmmHold) {
-            _dmmPrimary.value = fmt.format(displayVal)
+            val formatted = fmt.format(displayVal)
+            _dmmPrimary.value = formatted
             _dmmUnit.value = unitStr
+            recordDmmSample(fn, formatted, displayVal, unitStr)
 
             val updatedTrend = (_dmmTrend.value + displayVal.toFloat()).takeLast(120)
             _dmmTrend.value = updatedTrend
@@ -445,6 +510,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             val formatted = if (fn == 12) "%.1f".format(value) else "%.4g".format(value)
             _dmmPrimary.value = formatted
             _dmmUnit.value = unit
+            recordDmmSample(_dmmFunction.value, formatted, value, unit)
             val updated = (_dmmTrend.value + value.toFloat()).takeLast(120)
             _dmmTrend.value = updated
             val tMin = updated.minOrNull() ?: value.toFloat()
