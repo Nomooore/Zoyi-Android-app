@@ -139,11 +139,19 @@ private fun ZoyiMainScreen(
                 onTriggerLevelChange = vm::setTriggerLevel,
                 onChannelToggle = vm::setChannelEnabled,
                 onChannelCouplingToggle = vm::toggleChannelCoupling,
+                onChannelProbeChange = vm::setChannelProbe,
+                onChannelOffsetStep = vm::stepChannelOffset,
+                onChannelOffsetReset = vm::resetChannelOffset,
                 onScaleStep = vm::stepChannelScale,
                 onTimeScaleStep = { dir ->
                     vm.sendCommand("TIM:SCAL ${if (dir > 0) "UP" else "DOWN"}")
                 },
+                onToggleRollMode = vm::toggleRollMode,
                 onSweepChange = vm::setTriggerSweep,
+                onTriggerSourceChange = vm::setTriggerSource,
+                onToggleTriggerSlope = vm::toggleTriggerSlope,
+                onToggleTriggerNrej = vm::toggleTriggerNrej,
+                onForceTrigger = vm::forceTrigger,
                 modifier = Modifier.weight(1f)
             )
 

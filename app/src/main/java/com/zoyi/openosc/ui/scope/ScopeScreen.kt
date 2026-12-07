@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -48,12 +49,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zoyi.openosc.model.ChannelFrame
 import com.zoyi.openosc.model.DeviceState
 import com.zoyi.openosc.model.TriggerSweep
 import com.zoyi.openosc.model.WaveFrame
 import com.zoyi.openosc.ui.WaveCanvas
 import com.zoyi.openosc.ui.theme.ZoyiColors
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Adaptive Oscilloscope screen optimized for Galaxy S26 Ultra (~6.9" QHD+ AMOLED).
@@ -67,9 +70,17 @@ fun ScopeScreen(
     onTriggerLevelChange: (Double) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
+    onChannelProbeChange: (Int, Double) -> Unit,
+    onChannelOffsetStep: (Int, Int) -> Unit,
+    onChannelOffsetReset: (Int) -> Unit,
     onScaleStep: (Int, Int) -> Unit,      // (ch 0/1, dir -1/+1)
     onTimeScaleStep: (Int) -> Unit,        // (dir -1/+1)
+    onToggleRollMode: () -> Unit,
     onSweepChange: (TriggerSweep) -> Unit,
+    onTriggerSourceChange: (Int) -> Unit,
+    onToggleTriggerSlope: () -> Unit,
+    onToggleTriggerNrej: () -> Unit,
+    onForceTrigger: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var dockVisible by remember { mutableStateOf(true) }
@@ -119,11 +130,19 @@ fun ScopeScreen(
                         onToggleSteppedZoom = { steppedZoom = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
+                        onChannelProbeChange = onChannelProbeChange,
+                        onChannelOffsetStep = onChannelOffsetStep,
+                        onChannelOffsetReset = onChannelOffsetReset,
                         onScaleStep = onScaleStep,
                         onTimeScaleStep = onTimeScaleStep,
+                        onToggleRollMode = onToggleRollMode,
                         onSweepChange = onSweepChange,
+                        onTriggerSourceChange = onTriggerSourceChange,
+                        onToggleTriggerSlope = onToggleTriggerSlope,
+                        onToggleTriggerNrej = onToggleTriggerNrej,
+                        onForceTrigger = onForceTrigger,
                         modifier = Modifier
-                            .width(216.dp)
+                            .width(224.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -162,12 +181,20 @@ fun ScopeScreen(
                         onToggleSteppedZoom = { steppedZoom = it },
                         onChannelToggle = onChannelToggle,
                         onChannelCouplingToggle = onChannelCouplingToggle,
+                        onChannelProbeChange = onChannelProbeChange,
+                        onChannelOffsetStep = onChannelOffsetStep,
+                        onChannelOffsetReset = onChannelOffsetReset,
                         onScaleStep = onScaleStep,
                         onTimeScaleStep = onTimeScaleStep,
+                        onToggleRollMode = onToggleRollMode,
                         onSweepChange = onSweepChange,
+                        onTriggerSourceChange = onTriggerSourceChange,
+                        onToggleTriggerSlope = onToggleTriggerSlope,
+                        onToggleTriggerNrej = onToggleTriggerNrej,
+                        onForceTrigger = onForceTrigger,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(190.dp)
+                            .height(205.dp)
                     )
                 }
             }
@@ -277,6 +304,7 @@ private fun ScopePlotColumn(
                         label = "CH1",
                         vdiv = frame.ch1.vdiv.takeIf { it > 0 } ?: 1.0,
                         ac = deviceState.ch1.ac,
+                        prob = deviceState.ch1.prob,
                         enabled = frame.ch1.valid,
                         color = ZoyiColors.Ch1Yellow
                     )
@@ -284,6 +312,7 @@ private fun ScopePlotColumn(
                         label = "CH2",
                         vdiv = frame.ch2.vdiv.takeIf { it > 0 } ?: 1.0,
                         ac = deviceState.ch2.ac,
+                        prob = deviceState.ch2.prob,
                         enabled = frame.ch2.valid,
                         color = ZoyiColors.Ch2Cyan
                     )
@@ -300,7 +329,7 @@ private fun ScopePlotColumn(
                             .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "T:%.2fV".format(deviceState.trig.level),
+                            text = "T${deviceState.trig.source}${if (deviceState.trig.rising) "↑" else "↓"}:%.2fV".format(deviceState.trig.level),
                             color = ZoyiColors.TriggerCoral,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
@@ -357,7 +386,7 @@ private fun ScopePlotColumn(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Measurement Bar
+        // Full Measurement Bar
         MeasurementBar(
             frame = frame,
             modifier = Modifier.fillMaxWidth()
@@ -370,6 +399,7 @@ private fun ChannelBadge(
     label: String,
     vdiv: Double,
     ac: Boolean,
+    prob: Double,
     enabled: Boolean,
     color: Color
 ) {
@@ -380,8 +410,9 @@ private fun ChannelBadge(
             .border(1.dp, (if (enabled) color else ZoyiColors.TextMuted).copy(alpha = 0.7f), RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 3.dp)
     ) {
+        val probStr = if (prob >= 10.0) " ${prob.toInt()}x" else ""
         Text(
-            text = if (enabled) "$label %.2fV ${if (ac) "AC" else "DC"}".format(vdiv) else "$label OFF",
+            text = if (enabled) "$label %.2fV ${if (ac) "AC" else "DC"}$probStr".format(vdiv) else "$label OFF",
             color = if (enabled) color else ZoyiColors.TextMuted,
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
@@ -421,14 +452,99 @@ private fun OverviewStrip(
     }
 }
 
+private data class ScopeMeas(
+    val vpp: Float,
+    val vMax: Float,
+    val vMin: Float,
+    val vAvg: Float,
+    val vRms: Float,
+    val freqHz: Double?,
+    val periodS: Double?,
+    val dutyPct: Double?
+)
+
+private fun computeMeasurements(ch: ChannelFrame): ScopeMeas? {
+    val v = ch.v
+    if (!ch.valid || v.isEmpty()) return null
+
+    var min = Float.POSITIVE_INFINITY
+    var max = Float.NEGATIVE_INFINITY
+    var sum = 0.0
+    var sumSq = 0.0
+    for (s in v) {
+        if (s < min) min = s
+        if (s > max) max = s
+        sum += s
+        sumSq += s * s
+    }
+    val n = v.size
+    val avg = (sum / n).toFloat()
+    val rms = sqrt(sumSq / n).toFloat()
+    val vpp = max - min
+
+    var freqHz: Double? = null
+    var periodS: Double? = null
+    var dutyPct: Double? = null
+
+    if (ch.xinc > 0.0 && vpp > 1e-4f) {
+        val mid = (max + min) / 2f
+        val hyst = vpp * 0.08f
+        var highCount = 0
+        var stateHigh = v[0] >= mid
+        var firstRise = -1.0
+        var lastRise = -1.0
+        var rises = 0
+
+        for (i in 1 until n) {
+            val s = v[i]
+            if (s >= mid) highCount++
+            if (!stateHigh && s > mid + hyst) {
+                stateHigh = true
+                val prev = v[i - 1]
+                val frac = if (s != prev) ((mid - prev) / (s - prev)).toDouble().coerceIn(0.0, 1.0) else 0.0
+                val idx = (i - 1) + frac
+                if (firstRise < 0) firstRise = idx
+                lastRise = idx
+                rises++
+            } else if (stateHigh && s < mid - hyst) {
+                stateHigh = false
+            }
+        }
+        dutyPct = 100.0 * highCount / n
+        if (rises >= 2 && lastRise > firstRise) {
+            val avgPeriodSamples = (lastRise - firstRise) / (rises - 1)
+            val p = avgPeriodSamples * ch.xinc
+            if (p > 0.0) {
+                periodS = p
+                freqHz = 1.0 / p
+            }
+        }
+    }
+
+    return ScopeMeas(vpp, max, min, avg, rms, freqHz, periodS, dutyPct)
+}
+
+private fun formatSi(value: Double, unit: String): String {
+    val a = abs(value)
+    return when {
+        a >= 1e6 -> "%.2f M%s".format(value / 1e6, unit)
+        a >= 1e3 -> "%.2f k%s".format(value / 1e3, unit)
+        a >= 1.0 -> "%.2f %s".format(value, unit)
+        a >= 1e-3 -> "%.2f m%s".format(value * 1e3, unit)
+        a >= 1e-6 -> "%.1f µ%s".format(value * 1e6, unit)
+        else -> "%.2e %s".format(value, unit)
+    }
+}
+
 @Composable
 private fun MeasurementBar(
     frame: WaveFrame,
     modifier: Modifier = Modifier
 ) {
-    val ch1Min = frame.ch1.v.minOrNull() ?: 0f
-    val ch1Max = frame.ch1.v.maxOrNull() ?: 0f
-    val ch1Vpp = ch1Max - ch1Min
+    var measCh by remember { mutableIntStateOf(0) }
+    val activeCh = if (measCh == 0 && frame.ch1.valid) frame.ch1 else if (frame.ch2.valid) frame.ch2 else frame.ch1
+    val chColor = if (measCh == 0) ZoyiColors.Ch1Yellow else ZoyiColors.Ch2Cyan
+    val m = computeMeasurements(activeCh)
 
     Row(
         modifier = modifier
@@ -436,13 +552,41 @@ private fun MeasurementBar(
             .background(ZoyiColors.SurfaceDark)
             .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(8.dp))
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        MeasChip("CH1 Vpp", "%.2f V".format(ch1Vpp), ZoyiColors.Ch1Yellow)
-        MeasChip("CH1 Max", "%.2f V".format(ch1Max), ZoyiColors.Ch1Yellow)
-        MeasChip("CH1 Min", "%.2f V".format(ch1Min), ZoyiColors.Ch1Yellow)
-        MeasChip("Pts", "${frame.ch1.count}", ZoyiColors.TextPrimary)
+        // Channel toggle chip
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(chColor.copy(alpha = 0.18f))
+                .border(1.dp, chColor.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
+                .clickable { measCh = if (measCh == 0) 1 else 0 }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "CH${measCh + 1}",
+                color = chColor,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (m != null) {
+            MeasChip("Freq", m.freqHz?.let { formatSi(it, "Hz") } ?: "--", chColor)
+            MeasChip("T", m.periodS?.let { formatSi(it, "s") } ?: "--", chColor)
+            MeasChip("Vpp", "%.2fV".format(m.vpp), chColor)
+            MeasChip("RMS", "%.2fV".format(m.vRms), chColor)
+            MeasChip("Avg", "%.2fV".format(m.vAvg), chColor)
+            MeasChip("Max", "%.2fV".format(m.vMax), chColor)
+            MeasChip("Min", "%.2fV".format(m.vMin), chColor)
+            MeasChip("Duty", m.dutyPct?.let { "%.0f%%".format(it) } ?: "--", chColor)
+        } else {
+            MeasChip("Brak sygnału", "--", ZoyiColors.TextMuted)
+        }
+        MeasChip("Pts", "${activeCh.count}", ZoyiColors.TextPrimary)
         MeasChip("Seq", "${frame.seq}", ZoyiColors.TextMuted)
     }
 }
@@ -450,11 +594,11 @@ private fun MeasurementBar(
 @Composable
 private fun MeasChip(label: String, value: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "$label ", color = ZoyiColors.TextMuted, fontSize = 11.sp)
+        Text(text = "$label ", color = ZoyiColors.TextMuted, fontSize = 10.sp)
         Text(
             text = value,
             color = color,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold
         )
@@ -471,9 +615,17 @@ private fun ControlDock(
     onToggleSteppedZoom: (Boolean) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
+    onChannelProbeChange: (Int, Double) -> Unit,
+    onChannelOffsetStep: (Int, Int) -> Unit,
+    onChannelOffsetReset: (Int) -> Unit,
     onScaleStep: (Int, Int) -> Unit,
     onTimeScaleStep: (Int) -> Unit,
+    onToggleRollMode: () -> Unit,
     onSweepChange: (TriggerSweep) -> Unit,
+    onTriggerSourceChange: (Int) -> Unit,
+    onToggleTriggerSlope: () -> Unit,
+    onToggleTriggerNrej: () -> Unit,
+    onForceTrigger: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var tab by remember { mutableIntStateOf(0) }
@@ -502,7 +654,7 @@ private fun ControlDock(
                             RoundedCornerShape(8.dp)
                         )
                         .clickable { tab = idx }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -515,20 +667,19 @@ private fun ControlDock(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when (tab) {
                 0, 1 -> {
                     val chIdx = tab
-                    val enabled = if (chIdx == 0) frame.ch1.valid else frame.ch2.valid
-                    val ac = if (chIdx == 0) deviceState.ch1.ac else deviceState.ch2.ac
-                    val vdiv = if (chIdx == 0) frame.ch1.vdiv else frame.ch2.vdiv
+                    val chFrame = if (chIdx == 0) frame.ch1 else frame.ch2
+                    val chState = if (chIdx == 0) deviceState.ch1 else deviceState.ch2
                     val chColor = if (chIdx == 0) ZoyiColors.Ch1Yellow else ZoyiColors.Ch2Cyan
 
                     Row(
@@ -536,50 +687,114 @@ private fun ControlDock(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Kanał ${chIdx + 1}", color = chColor, fontWeight = FontWeight.Bold)
+                        Text("Kanał ${chIdx + 1}", color = chColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Switch(
-                            checked = enabled,
+                            checked = chFrame.valid,
                             onCheckedChange = { onChannelToggle(chIdx, it) }
                         )
                     }
 
-                    Text("Czułość: %.2f V/div".format(vdiv.takeIf { it > 0 } ?: 1.0), fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("V/div: %.2f V".format(chFrame.vdiv.takeIf { it > 0 } ?: 1.0), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = { onScaleStep(chIdx, -1) },
-                            modifier = Modifier.weight(1f)
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
                         ) { Text("−") }
                         OutlinedButton(
                             onClick = { onScaleStep(chIdx, +1) },
-                            modifier = Modifier.weight(1f)
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
                         ) { Text("+") }
+                    }
+
+                    Text("Offset: %.2f V".format(chFrame.offs), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { onChannelOffsetStep(chIdx, -1) },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) { Text("↓") }
+                        OutlinedButton(
+                            onClick = { onChannelOffsetReset(chIdx) },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) { Text("0", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = { onChannelOffsetStep(chIdx, +1) },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) { Text("↑") }
                     }
 
                     Button(
                         onClick = { onChannelCouplingToggle(chIdx) },
                         colors = ButtonDefaults.buttonColors(containerColor = ZoyiColors.SurfaceElevated),
-                        modifier = Modifier.fillMaxWidth()
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().height(34.dp)
                     ) {
-                        Text("Sprzężenie: ${if (ac) "AC" else "DC"}")
+                        Text("Sprzężenie: ${if (chState.ac) "AC" else "DC"}", fontSize = 12.sp)
+                    }
+
+                    Text("Sonda (Probe)", fontSize = 11.sp, color = ZoyiColors.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1.0, 10.0, 100.0).forEach { p ->
+                            val selected = chState.prob == p
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (selected) chColor.copy(alpha = 0.22f) else ZoyiColors.AmoledBg)
+                                    .border(
+                                        1.dp,
+                                        if (selected) chColor else ZoyiColors.BorderSubtle,
+                                        RoundedCornerShape(7.dp)
+                                    )
+                                    .clickable { onChannelProbeChange(chIdx, p) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${p.toInt()}x",
+                                    color = if (selected) chColor else ZoyiColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
                 2 -> {
-                    Text("Podstawa czasu", color = ZoyiColors.AccentBlue, fontWeight = FontWeight.Bold)
+                    Text("Podstawa czasu", color = ZoyiColors.AccentBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(
                         text = if (frame.scal > 0) "%.3e s/div".format(frame.scal) else "1.00 ms/div",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = { onTimeScaleStep(-1) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Szybciej (−)") }
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) { Text("Szybciej (−)", fontSize = 11.sp) }
                         OutlinedButton(
                             onClick = { onTimeScaleStep(+1) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Wolniej (+)") }
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) { Text("Wolniej (+)", fontSize = 11.sp) }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Tryb Roll", fontSize = 12.sp)
+                        Switch(
+                            checked = deviceState.tele.roll,
+                            onCheckedChange = { onToggleRollMode() }
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -606,14 +821,46 @@ private fun ControlDock(
                 }
 
                 3 -> {
-                    Text("Wyzwalanie (Trigger)", color = ZoyiColors.TriggerCoral, fontWeight = FontWeight.Bold)
-                    Text("Poziom: %.2f V".format(deviceState.trig.level), fontFamily = FontFamily.Monospace)
+                    Text("Wyzwalanie (Trigger)", color = ZoyiColors.TriggerCoral, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Poziom: %.2f V".format(deviceState.trig.level), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+
+                    // Source + Slope row
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1).forEach { ch ->
+                            val selected = deviceState.trig.source == ch + 1
+                            OutlinedButton(
+                                onClick = { onTriggerSourceChange(ch) },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.weight(1f).height(34.dp)
+                            ) {
+                                Text(
+                                    text = "CH${ch + 1}",
+                                    color = if (selected) ZoyiColors.TriggerCoral else ZoyiColors.TextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onToggleTriggerSlope,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1.2f).height(34.dp)
+                        ) {
+                            Text(
+                                text = if (deviceState.trig.rising) "↑ Rising" else "↓ Falling",
+                                color = ZoyiColors.TriggerCoral,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    // Sweep row
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TriggerSweep.entries.forEach { sweep ->
                             val selected = deviceState.trig.sweep == sweep
                             OutlinedButton(
                                 onClick = { onSweepChange(sweep) },
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.weight(1f).height(34.dp)
                             ) {
                                 Text(
                                     text = sweep.scpiName,
@@ -622,6 +869,27 @@ private fun ControlDock(
                                 )
                             }
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Noise Reject (NREJ)", fontSize = 12.sp)
+                        Switch(
+                            checked = deviceState.trig.nrej,
+                            onCheckedChange = { onToggleTriggerNrej() }
+                        )
+                    }
+
+                    Button(
+                        onClick = onForceTrigger,
+                        colors = ButtonDefaults.buttonColors(containerColor = ZoyiColors.SurfaceElevated),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().height(34.dp)
+                    ) {
+                        Text("Force Trigger", fontSize = 12.sp)
                     }
                 }
             }

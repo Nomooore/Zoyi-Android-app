@@ -122,8 +122,16 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
                         val cur = _waveFrame.value
                         val next = createDemoFrame(phase, seq).let { demo ->
                             demo.copy(
-                                ch1 = demo.ch1.copy(valid = cur.ch1.valid, vdiv = cur.ch1.vdiv.takeIf { it > 0 } ?: 1.0),
-                                ch2 = demo.ch2.copy(valid = cur.ch2.valid, vdiv = cur.ch2.vdiv.takeIf { it > 0 } ?: 1.0)
+                                ch1 = demo.ch1.copy(
+                                    valid = cur.ch1.valid,
+                                    vdiv = cur.ch1.vdiv.takeIf { it > 0 } ?: 1.0,
+                                    offs = cur.ch1.offs
+                                ),
+                                ch2 = demo.ch2.copy(
+                                    valid = cur.ch2.valid,
+                                    vdiv = cur.ch2.vdiv.takeIf { it > 0 } ?: 1.0,
+                                    offs = cur.ch2.offs
+                                )
                             )
                         }
                         _waveFrame.value = next
@@ -458,6 +466,79 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         sendCommand("TRIG:SWE ${sweep.scpiName}")
     }
 
+    fun setChannelProbe(ch: Int, prob: Double) {
+        _deviceState.value = if (ch == 0) {
+            _deviceState.value.copy(ch1 = _deviceState.value.ch1.copy(prob = prob))
+        } else {
+            _deviceState.value.copy(ch2 = _deviceState.value.ch2.copy(prob = prob))
+        }
+        sendCommand("CHAN${ch + 1}:PROB ${prob.toInt()}")
+    }
+
+    fun stepChannelOffset(ch: Int, dir: Int) {
+        val vdiv = if (ch == 0) _waveFrame.value.ch1.vdiv else _waveFrame.value.ch2.vdiv
+        val step = (vdiv.takeIf { it > 0.0 } ?: 1.0) * 0.25 * dir
+        if (ch == 0) {
+            val next = (_waveFrame.value.ch1.offs + step).coerceIn(-4.0 * vdiv, 4.0 * vdiv)
+            _waveFrame.value = _waveFrame.value.copy(ch1 = _waveFrame.value.ch1.copy(offs = next))
+            _deviceState.value = _deviceState.value.copy(ch1 = _deviceState.value.ch1.copy(offs = next))
+            sendCommand("CHAN1:OFFS %.4f".format(next), coalesceKey = "CH1_OFFS")
+        } else {
+            val next = (_waveFrame.value.ch2.offs + step).coerceIn(-4.0 * vdiv, 4.0 * vdiv)
+            _waveFrame.value = _waveFrame.value.copy(ch2 = _waveFrame.value.ch2.copy(offs = next))
+            _deviceState.value = _deviceState.value.copy(ch2 = _deviceState.value.ch2.copy(offs = next))
+            sendCommand("CHAN2:OFFS %.4f".format(next), coalesceKey = "CH2_OFFS")
+        }
+    }
+
+    fun resetChannelOffset(ch: Int) {
+        if (ch == 0) {
+            _waveFrame.value = _waveFrame.value.copy(ch1 = _waveFrame.value.ch1.copy(offs = 0.0))
+            _deviceState.value = _deviceState.value.copy(ch1 = _deviceState.value.ch1.copy(offs = 0.0))
+            sendCommand("CHAN1:OFFS 0")
+        } else {
+            _waveFrame.value = _waveFrame.value.copy(ch2 = _waveFrame.value.ch2.copy(offs = 0.0))
+            _deviceState.value = _deviceState.value.copy(ch2 = _deviceState.value.ch2.copy(offs = 0.0))
+            sendCommand("CHAN2:OFFS 0")
+        }
+    }
+
+    fun setTriggerSource(ch: Int) {
+        val src = ch + 1
+        _deviceState.value = _deviceState.value.copy(
+            trig = _deviceState.value.trig.copy(source = src)
+        )
+        sendCommand("TRIG:EDGE:SOUR CHAN$src")
+    }
+
+    fun toggleTriggerSlope() {
+        val nextRising = !_deviceState.value.trig.rising
+        _deviceState.value = _deviceState.value.copy(
+            trig = _deviceState.value.trig.copy(rising = nextRising)
+        )
+        sendCommand("TRIG:EDGE:SLOP ${if (nextRising) "POS" else "NEG"}")
+    }
+
+    fun toggleTriggerNrej() {
+        val next = !_deviceState.value.trig.nrej
+        _deviceState.value = _deviceState.value.copy(
+            trig = _deviceState.value.trig.copy(nrej = next)
+        )
+        sendCommand("TRIG:EDGE:NREJ ${if (next) 1 else 0}")
+    }
+
+    fun forceTrigger() {
+        sendCommand("TFOR")
+    }
+
+    fun toggleRollMode() {
+        val next = !_deviceState.value.tele.roll
+        _deviceState.value = _deviceState.value.copy(
+            tele = _deviceState.value.tele.copy(roll = next)
+        )
+        sendCommand("ACQ:ROLL ${if (next) 1 else 0}")
+    }
+
     override fun onCleared() {
         super.onCleared()
         disconnect()
@@ -472,8 +553,8 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         }
         return WaveFrame(
             seq = seq,
-            ch1 = ChannelFrame(valid = true, v = ch1, vdiv = 1.0, offs = 0.0, count = n),
-            ch2 = ChannelFrame(valid = true, v = ch2, vdiv = 1.0, offs = -1.5, count = n)
+            ch1 = ChannelFrame(valid = true, v = ch1, xinc = 1e-5, vdiv = 1.0, offs = 0.0, count = n),
+            ch2 = ChannelFrame(valid = true, v = ch2, xinc = 1e-5, vdiv = 1.0, offs = -1.5, count = n)
         )
     }
 }
