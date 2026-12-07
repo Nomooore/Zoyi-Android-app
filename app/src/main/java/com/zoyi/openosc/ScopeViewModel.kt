@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zoyi.openosc.model.ChannelFrame
+import com.zoyi.openosc.model.DecodeCsvParser
+import com.zoyi.openosc.model.DecodeEvent
+import com.zoyi.openosc.model.DecodeProtocol
+import com.zoyi.openosc.model.DecodeState
 import com.zoyi.openosc.model.DeviceCaps
 import com.zoyi.openosc.model.DeviceState
 import com.zoyi.openosc.model.MeterMode
@@ -102,6 +106,9 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private var dmmRelZero = 0.0
     private var lastRawDmmSample = 12.48
 
+    private val _decodeState = MutableStateFlow(DecodeState())
+    val decodeState: StateFlow<DecodeState> = _decodeState.asStateFlow()
+
     init {
         startDemoLoop()
     }
@@ -135,6 +142,9 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         }
                         _waveFrame.value = next
+                        if (_decodeState.value.enabled && seq % 20 == 0) {
+                            updateDemoDecodeEvents(seq)
+                        }
                         delay(33L) // ~30 fps live demo waveform
                     } else if (_activeMode.value == MeterMode.DMM) {
                         tick += 1
@@ -148,6 +158,43 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun updateDemoDecodeEvents(seq: Int) {
+        val dec = _decodeState.value
+        val events = when (dec.protocol) {
+            DecodeProtocol.UART, DecodeProtocol.RS232, DecodeProtocol.RS485 -> {
+                val msg = "ZOYI OK #${seq / 20}"
+                msg.mapIndexed { i, ch ->
+                    DecodeEvent(
+                        index = i + 1,
+                        time = "+%.2f ms".format(i * 0.087),
+                        type = "RX",
+                        dataHex = "0x%02X".format(ch.code),
+                        ascii = "'$ch'"
+                    )
+                }
+            }
+            DecodeProtocol.I2C -> listOf(
+                DecodeEvent(1, "+0.02 ms", "START", "0x3C", info = "W ACK"),
+                DecodeEvent(2, "+0.11 ms", "DATA", "0x00", info = "CMD ACK"),
+                DecodeEvent(3, "+0.20 ms", "DATA", "0xAE", info = "DISP ON"),
+                DecodeEvent(4, "+0.29 ms", "STOP", "--")
+            )
+            DecodeProtocol.CAN -> listOf(
+                DecodeEvent(1, "+0.05 ms", "STD", "0x123", info = "DLC=4 DE AD BE EF"),
+                DecodeEvent(2, "+0.42 ms", "STD", "0x201", info = "DLC=2 ${(seq % 99)} 00")
+            )
+            else -> listOf(
+                DecodeEvent(1, "+0.04 ms", dec.protocol.scpiName, "0x55", ascii = "'U'"),
+                DecodeEvent(2, "+0.12 ms", dec.protocol.scpiName, "0xAA")
+            )
+        }
+        _decodeState.value = dec.copy(
+            eventsCount = events.size,
+            status = "DONE (DEMO)",
+            events = events
+        )
     }
 
     private fun updateDemoDmmSample(tick: Int, rng: Random) {
@@ -306,6 +353,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
                 "WAV:FRAM?"
             }
 
+            var decodePollTick = 0
             while (isActive && _transportState.value is TransportState.Connected) {
                 when (_activeMode.value) {
                     MeterMode.SCOPE -> {
@@ -321,8 +369,14 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
                                     )
                                 }
                             }
+                            if (_decodeState.value.enabled && (++decodePollTick % 10 == 0)) {
+                                pollLiveDecode(client)
+                            }
                             delay(if (transport.isWireless) 60L else 16L)
                         } else {
+                            if (_decodeState.value.enabled && (++decodePollTick % 4 == 0)) {
+                                pollLiveDecode(client)
+                            }
                             delay(150L)
                         }
                     }
@@ -537,6 +591,78 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             tele = _deviceState.value.tele.copy(roll = next)
         )
         sendCommand("ACQ:ROLL ${if (next) 1 else 0}")
+    }
+
+    private suspend fun pollLiveDecode(client: ScpiClient) {
+        runCatching {
+            val res = client.queryText("DEC:RES?", timeoutMs = 1500L, quiet = true)
+            val cols = res.split(',')
+            if (cols.size >= 18) {
+                val status = cols[0].trim()
+                val eventsCount = cols[2].trim().toIntOrNull() ?: 0
+                val revision = cols[17].trim().toLongOrNull() ?: -1L
+                val cur = _decodeState.value
+                if (revision != cur.lastRevision || cur.events.isEmpty()) {
+                    val csvBytes = runCatching {
+                        client.queryRaw("DEC:DATA?", timeoutMs = 3000L, quiet = true)
+                    }.getOrNull()
+                    val parsed = if (csvBytes != null) DecodeCsvParser.parseCsv(csvBytes) else cur.events
+                    _decodeState.value = cur.copy(
+                        status = status,
+                        eventsCount = eventsCount,
+                        lastRevision = revision,
+                        events = parsed
+                    )
+                }
+            }
+        }
+    }
+
+    fun setDecodeEnabled(enabled: Boolean) {
+        _decodeState.value = _decodeState.value.copy(
+            enabled = enabled,
+            status = if (enabled) "ACTIVE" else "IDLE"
+        )
+        sendCommand("DEC:STAT ${if (enabled) "ON" else "OFF"}")
+    }
+
+    fun setDecodeProtocol(protocol: DecodeProtocol) {
+        _decodeState.value = _decodeState.value.copy(
+            protocol = protocol,
+            enabled = protocol != DecodeProtocol.OFF,
+            events = emptyList(),
+            lastRevision = -1L
+        )
+        sendCommand("DEC:PROT ${protocol.scpiName}")
+    }
+
+    fun setDecodeBaud(baud: Int) {
+        _decodeState.value = _decodeState.value.copy(baudRate = baud)
+        when (_decodeState.value.protocol) {
+            DecodeProtocol.LIN -> sendCommand("DEC:LIN:BAUD $baud")
+            DecodeProtocol.CAN -> sendCommand("DEC:CAN:BITR $baud")
+            else -> sendCommand("DEC:UART:BAUD $baud")
+        }
+    }
+
+    fun setDecodeSource(ch: Int) {
+        _decodeState.value = _decodeState.value.copy(sourceCh = ch)
+        val chName = "CHAN${ch + 1}"
+        when (_decodeState.value.protocol) {
+            DecodeProtocol.I2C -> sendCommand("DEC:I2C:SDA $chName")
+            DecodeProtocol.SPI -> sendCommand("DEC:SPI:SCLK $chName")
+            DecodeProtocol.LIN -> sendCommand("DEC:LIN:SOUR $chName")
+            DecodeProtocol.CAN -> sendCommand("DEC:CAN:SOUR $chName")
+            DecodeProtocol.RS485 -> sendCommand("DEC:RS485:SOUR $chName")
+            else -> sendCommand("DEC:UART:SOUR $chName")
+        }
+    }
+
+    fun stepDecodeThreshold(deltaMv: Int) {
+        val next = (_decodeState.value.thresholdMv + deltaMv).coerceIn(-5000, 5000)
+        _decodeState.value = _decodeState.value.copy(thresholdMv = next)
+        val ch = _decodeState.value.sourceCh + 1
+        sendCommand("DEC:THR:CHAN$ch $next", coalesceKey = "DEC_THR")
     }
 
     override fun onCleared() {

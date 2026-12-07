@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val appVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 16
+val appVersionName = providers.gradleProperty("appVersionName").orNull ?: "0.1.0-alpha"
+val alphaKeystoreFile = file("alpha-debug.jks")
+
 android {
     namespace = "com.zoyi.openosc"
     compileSdk = 35
@@ -12,11 +16,27 @@ android {
         applicationId = "com.zoyi.openosc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (alphaKeystoreFile.exists()) {
+            create("alpha") {
+                storeFile = alphaKeystoreFile
+                storePassword = "android"
+                keyAlias = "alpha"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (alphaKeystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("alpha")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -49,7 +69,7 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
-    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines-android)
     implementation(libs.okhttp)
     implementation(libs.usb.serial.android)
     debugImplementation(libs.androidx.ui.tooling)

@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zoyi.openosc.model.ChannelFrame
+import com.zoyi.openosc.model.DecodeProtocol
+import com.zoyi.openosc.model.DecodeState
 import com.zoyi.openosc.model.DeviceState
 import com.zoyi.openosc.model.TriggerSweep
 import com.zoyi.openosc.model.WaveFrame
@@ -67,6 +69,7 @@ import kotlin.math.sqrt
 fun ScopeScreen(
     frame: WaveFrame,
     deviceState: DeviceState,
+    decodeState: DecodeState,
     onTriggerLevelChange: (Double) -> Unit,
     onChannelToggle: (Int, Boolean) -> Unit,
     onChannelCouplingToggle: (Int) -> Unit,
@@ -81,6 +84,12 @@ fun ScopeScreen(
     onToggleTriggerSlope: () -> Unit,
     onToggleTriggerNrej: () -> Unit,
     onForceTrigger: () -> Unit,
+    onDecodeToggle: (Boolean) -> Unit,
+    onDecodeProtocolChange: (DecodeProtocol) -> Unit,
+    onDecodeBaudChange: (Int) -> Unit,
+    onDecodeSourceChange: (Int) -> Unit,
+    onDecodeThresholdStep: (Int) -> Unit,
+    onOpenDecodeLog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var dockVisible by remember { mutableStateOf(true) }
@@ -124,6 +133,7 @@ fun ScopeScreen(
                     ControlDock(
                         deviceState = deviceState,
                         frame = frame,
+                        decodeState = decodeState,
                         useLanczos = useLanczos,
                         onToggleLanczos = { useLanczos = it },
                         steppedZoom = steppedZoom,
@@ -141,8 +151,14 @@ fun ScopeScreen(
                         onToggleTriggerSlope = onToggleTriggerSlope,
                         onToggleTriggerNrej = onToggleTriggerNrej,
                         onForceTrigger = onForceTrigger,
+                        onDecodeToggle = onDecodeToggle,
+                        onDecodeProtocolChange = onDecodeProtocolChange,
+                        onDecodeBaudChange = onDecodeBaudChange,
+                        onDecodeSourceChange = onDecodeSourceChange,
+                        onDecodeThresholdStep = onDecodeThresholdStep,
+                        onOpenDecodeLog = onOpenDecodeLog,
                         modifier = Modifier
-                            .width(224.dp)
+                            .width(232.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -175,6 +191,7 @@ fun ScopeScreen(
                     ControlDock(
                         deviceState = deviceState,
                         frame = frame,
+                        decodeState = decodeState,
                         useLanczos = useLanczos,
                         onToggleLanczos = { useLanczos = it },
                         steppedZoom = steppedZoom,
@@ -192,9 +209,15 @@ fun ScopeScreen(
                         onToggleTriggerSlope = onToggleTriggerSlope,
                         onToggleTriggerNrej = onToggleTriggerNrej,
                         onForceTrigger = onForceTrigger,
+                        onDecodeToggle = onDecodeToggle,
+                        onDecodeProtocolChange = onDecodeProtocolChange,
+                        onDecodeBaudChange = onDecodeBaudChange,
+                        onDecodeSourceChange = onDecodeSourceChange,
+                        onDecodeThresholdStep = onDecodeThresholdStep,
+                        onOpenDecodeLog = onOpenDecodeLog,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(205.dp)
+                            .height(210.dp)
                     )
                 }
             }
@@ -609,6 +632,7 @@ private fun MeasChip(label: String, value: String, color: Color) {
 private fun ControlDock(
     deviceState: DeviceState,
     frame: WaveFrame,
+    decodeState: DecodeState,
     useLanczos: Boolean,
     onToggleLanczos: (Boolean) -> Unit,
     steppedZoom: Boolean,
@@ -626,10 +650,16 @@ private fun ControlDock(
     onToggleTriggerSlope: () -> Unit,
     onToggleTriggerNrej: () -> Unit,
     onForceTrigger: () -> Unit,
+    onDecodeToggle: (Boolean) -> Unit,
+    onDecodeProtocolChange: (DecodeProtocol) -> Unit,
+    onDecodeBaudChange: (Int) -> Unit,
+    onDecodeSourceChange: (Int) -> Unit,
+    onDecodeThresholdStep: (Int) -> Unit,
+    onOpenDecodeLog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var tab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("CH1", "CH2", "TIME", "TRIG")
+    val tabs = listOf("CH1", "CH2", "TIME", "TRIG", "BUS")
 
     Column(
         modifier = modifier
@@ -640,7 +670,7 @@ private fun ControlDock(
         // Tab bar
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             tabs.forEachIndexed { idx, title ->
                 val selected = tab == idx
@@ -648,7 +678,8 @@ private fun ControlDock(
                     0 -> ZoyiColors.Ch1Yellow
                     1 -> ZoyiColors.Ch2Cyan
                     2 -> ZoyiColors.AccentBlue
-                    else -> ZoyiColors.TriggerCoral
+                    3 -> ZoyiColors.TriggerCoral
+                    else -> ZoyiColors.RunGreen
                 }
                 Box(
                     modifier = Modifier
@@ -667,7 +698,7 @@ private fun ControlDock(
                     Text(
                         text = title,
                         color = if (selected) tabColor else ZoyiColors.TextMuted,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -862,6 +893,88 @@ private fun ControlDock(
                     DockActionBtn("Force Trigger", ZoyiColors.TriggerCoral, Modifier.fillMaxWidth()) {
                         onForceTrigger()
                     }
+                }
+
+                4 -> {
+                    DockToggleRow(
+                        label = "Dekoder (${decodeState.protocol.label})",
+                        checked = decodeState.enabled,
+                        activeColor = ZoyiColors.RunGreen,
+                        onToggle = { onDecodeToggle(!decodeState.enabled) }
+                    )
+
+                    Text("Protokół", color = ZoyiColors.TextMuted, fontSize = 10.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        DecodeProtocol.entries.filter { it != DecodeProtocol.OFF }.forEach { proto ->
+                            DockChip(
+                                text = proto.label,
+                                selected = decodeState.protocol == proto,
+                                activeColor = ZoyiColors.RunGreen,
+                                modifier = Modifier.width(66.dp),
+                                onClick = { onDecodeProtocolChange(proto) }
+                            )
+                        }
+                    }
+
+                    // Source channel + Baudrate
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DockChip(
+                            text = "CH1",
+                            selected = decodeState.sourceCh == 0,
+                            activeColor = ZoyiColors.Ch1Yellow,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onDecodeSourceChange(0) }
+                        )
+                        DockChip(
+                            text = "CH2",
+                            selected = decodeState.sourceCh == 1,
+                            activeColor = ZoyiColors.Ch2Cyan,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onDecodeSourceChange(1) }
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(9600 to "9.6k", 115200 to "115k", 500000 to "500k").forEach { (baud, lbl) ->
+                            DockChip(
+                                text = lbl,
+                                selected = decodeState.baudRate == baud,
+                                activeColor = ZoyiColors.Ch2Cyan,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDecodeBaudChange(baud) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Próg (Thr)", color = ZoyiColors.TextMuted, fontSize = 10.sp)
+                        Text(
+                            text = "${decodeState.thresholdMv} mV",
+                            color = ZoyiColors.TextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DockActionBtn("−200mV", ZoyiColors.TextPrimary, Modifier.weight(1f)) { onDecodeThresholdStep(-200) }
+                        DockActionBtn("+200mV", ZoyiColors.TextPrimary, Modifier.weight(1f)) { onDecodeThresholdStep(200) }
+                    }
+
+                    DockActionBtn(
+                        text = "Log ramek (${decodeState.events.size})",
+                        textColor = ZoyiColors.RunGreen,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onOpenDecodeLog
+                    )
                 }
             }
         }

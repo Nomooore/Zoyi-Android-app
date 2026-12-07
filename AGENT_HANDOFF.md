@@ -18,13 +18,14 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
 
 - **Konfiguracja, CI, Ikona & Uprawnienia:**
   - `settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.gitignore`, `README.md`.
-  - `.github/workflows/build.yml` – workflow GitHub Actions (JDK 17 + Gradle 8.10.2, buduje `app-debug.apk` bez `gradle-wrapper.jar`).
+  - `.github/workflows/build.yml` – workflow GitHub Actions (JDK 17 + Gradle 8.10.2, buduje `app-debug.apk` bez `gradle-wrapper.jar`). Automatycznie podbija wersję `0.1.0-alpha` -> `+0.0.1` na każdy commit (`git rev-list --count HEAD`) oraz cache'uje stały keystore `app/alpha-debug.jks` (`actions/cache@v4`), dzięki czemu kolejne APK aktualizują zainstalowaną aplikację bez odinstalowywania.
   - `app/src/main/AndroidManifest.xml` (USB Host, `INTERNET`, `ACCESS_NETWORK_STATE`, `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `usesCleartextTraffic="true"`, ikony `ic_launcher` / `ic_launcher_round`).
   - `app/src/main/res/xml/device_filter.xml` (filtr USB dla STMicro CDC `VID=0x0483`, `PID=0x572A` / `1155:22314`).
   - Ikona adaptacyjna wektorowa: `res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `res/mipmap-anydpi-v26/ic_launcher.xml` i `ic_launcher_round.xml`.
 - **Modele danych (`com.zoyi.openosc.model`):**
   - `DeviceState.kt` – port `ChannelState`, `TriggerState`, `Telemetry`, `DeviceState`, `DeviceCaps` (z parserem `SYST:CAP?`) oraz `MeterMode` (`SCOP`, `DMM`, `GEN`) z `../zoyi_gui-main/core/devicestate.h`.
   - `WaveFrame.kt` – port `ChannelFrame`, `WaveFrame`, `CODES_PER_DIV = 80.0 / 3.0` oraz **kompletny parser binarny `WaveBlockParser.parseBlock()`** dla `WAV:FRAM?` / `WAV:VIEW?` / `WAV:ENV?` (zarówno 1 B/pkt jak i 2 B/pkt w trybie Peak min/max), przeniesiony z `../zoyi_gui-main/core/framepump.cpp`.
+  - `DecodeModels.kt` – modele i parser CSV (`DecodeCsvParser`) dla 13 protokołów dekodera SCPI OpenOSC (`UART`, `RS232`, `RS485`, `I2C`, `SPI`, `LIN`, `CAN`, `MODBUS`, `ONEWIRE`, `DMX512`, `WS2812`, `IR`, `MDIO`) z `../OpenOSC-main/src/scpi/decode.cpp`.
 - **Matematyka i DSP (`com.zoyi.openosc.math`):**
   - `Lanczos.kt` – wierny port `../zoyi_gui-main/core/lanczos.h` (jądro Lanczosa `a = 10`, tablica `512` kroków/jednostkę, normalizacja przy brzegach).
 - **Warstwa transportu (`com.zoyi.openosc.transport`):**
@@ -38,18 +39,19 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
   - `ScopeViewModel.kt` – centralny `AndroidViewModel`:
     - Zarządza cyklem życia transportów, `ScpiClient`, `FramePump`, konsolą SCPI (`_consoleLines`).
     - Po połączeniu odpytuje `*IDN?`, `SYST:MODE?`, `SYST:CAP?`.
-    - W trybie `SCOPE` pobiera `WAV:FRAM?` / `WAV:VIEW?`; w trybie `DMM` odpytuje `SYST:DMM:RES?` co 250 ms (4 Hz) i parsuje wyniki (w tym `OL`).
-    - Zawiera **ciągły tryb Demo na żywo** (gdy rozłączony): `SCOP` (~30 fps animacja CH1/CH2) oraz `DMM` (4 Hz dla wszystkich funkcji z `HOLD` i `REL`).
-    - Obsługuje pełne komendy SCPI dla `Scope` (V/div, Offset, AC/DC, Probe `1x/10x/100x`, Roll, Trigger Source/Slope/Sweep/NREJ/Force), `DMM` (`CONF:*`, `HOLD`, `REL`, `AUTO`) i `GEN` (`OUTP`, `SOUR:FUNC`, `SOUR:FREQ`).
+    - W trybie `SCOPE` pobiera `WAV:FRAM?` / `WAV:VIEW?` oraz `DEC:RES?` / `DEC:DATA?` (gdy dekoder aktywny); w trybie `DMM` odpytuje `SYST:DMM:RES?` co 250 ms (4 Hz) i parsuje wyniki (w tym `OL`).
+    - Zawiera **ciągły tryb Demo na żywo** (gdy rozłączony): `SCOP` (~30 fps animacja CH1/CH2 + demo dekodera `BUS`) oraz `DMM` (4 Hz dla wszystkich funkcji z `HOLD` i `REL`).
+    - Obsługuje pełne komendy SCPI dla `Scope` (V/div, Offset, AC/DC, Probe `1x/10x/100x`, Roll, Trigger Source/Slope/Sweep/NREJ/Force), `Decode` (`DEC:*`), `DMM` (`CONF:*`, `HOLD`, `REL`, `AUTO`) i `GEN` (`OUTP`, `SOUR:FUNC`, `SOUR:FREQ`).
 - **UI (`com.zoyi.openosc.ui` + `MainActivity.kt`):**
   - `ui/theme/Theme.kt` – motyw AMOLED Dark (`#05070A`) z `CompositionLocalProvider(LocalContentColor provides ZoyiColors.TextPrimary)` (eliminuje problem czarnego tekstu na ciemnym tle).
   - `ui/components/TopInstrumentBar.kt` – kompaktowy pasek ze statusem połączenia, przełącznikiem `SCOP`/`DMM`/`GEN`, `RUN`/`STOP`, `SING`, `AUTO` oraz przyciskiem konsoli SCPI `>_`.
   - `ui/components/ScpiConsoleDialog.kt` – podgląd ruchu SCPI na żywo + ręczne wysyłanie komend i zapytań (`?`).
-  - `ui/scope/ScopeScreen.kt` – responsywny ekran oscyloskopu (Landscape: `224.dp` `ControlDock` po prawej; Portrait: na dole):
+  - `ui/components/DecodeLogDialog.kt` – tabela zdekodowanych ramek (czas, typ, HEX, ASCII).
+  - `ui/scope/ScopeScreen.kt` – responsywny ekran oscyloskopu (Landscape: `232.dp` `ControlDock` po prawej; Portrait: na dole):
     - Płynny 120 Hz **pinch-to-zoom** (tryb ciągły lub **skokowy 1-2-5**), **pan w poziomie**, **przeciąganie poziomu wyzwalania w pionie**, **double-tap reset** (zaimplementowane poprawnie przez `pointerInput(Unit)` + `rememberUpdatedState`).
     - `OverviewStrip` zsynchronizowany z zoomem/panem.
     - Pełny `MeasurementBar` (przełącznik `CH1`/`CH2`, `Freq`, `T`, `Vpp`, `RMS`, `Avg`, `Max`, `Min`, `Duty`, `Pts`, `Seq`).
-    - Przebudowany, kontrastowy `ControlDock` z kompaktowymi kontrolkami (`DockToggleRow`, `DockChip`, `DockActionBtn`) dla `CH1`, `CH2`, `TIME`, `TRIG`.
+    - Przebudowany, kontrastowy `ControlDock` z kompaktowymi kontrolkami (`DockToggleRow`, `DockChip`, `DockActionBtn`) dla `CH1`, `CH2`, `TIME`, `TRIG`, `BUS`.
   - `ui/dmm/DmmScreen.kt` – multimetr z dużym odczytem AMOLED, wykresem trendu `210.dp` (siatka, skala Y, gradient, pinch-to-zoom i cofanie historii), `AUTO`/`HOLD`/`REL` i siatką funkcji.
   - `ui/gen/GenScreen.kt` – generator z podglądem sygnału na żywo (`GenWaveformPreview` reagujący na kształt, `Duty` dla `SQU`/`PULS`/`TRI` oraz `OUTPUT ON/OFF`).
   - `ui/WaveCanvas.kt` – siatka 10×8, CH1/CH2, Peak min/max, interpolacja Lanczosa, zoom/pan z `clipRect`.

@@ -1,4 +1,4 @@
-name: Build Android Debug APK
+name: Build Android Alpha APK
 
 on:
   push:
@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -21,17 +23,48 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Cache persistent alpha signing keystore
+        uses: actions/cache@v4
+        with:
+          path: app/alpha-debug.jks
+          key: zoyi-alpha-keystore-v1
+
+      - name: Ensure persistent alpha keystore exists
+        run: |
+          if [ ! -f app/alpha-debug.jks ]; then
+            keytool -genkeypair -v \
+              -keystore app/alpha-debug.jks \
+              -storepass android \
+              -keypass android \
+              -alias alpha \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=ZoyiOpenOscAlpha,O=ZoyiAndroid,C=PL"
+          fi
+
+      - name: Compute Alpha version (+0.0.1 per commit)
+        id: ver
+        run: |
+          COMMITS=$(git rev-list --count HEAD)
+          PATCH=$((COMMITS - 16))
+          if [ "$PATCH" -lt 0 ]; then PATCH=0; fi
+          VER_NAME="0.1.${PATCH}-alpha"
+          echo "code=$COMMITS" >> "$GITHUB_OUTPUT"
+          echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "Building versionCode=$COMMITS versionName=$VER_NAME"
+
       - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug -PappVersionCode=${{ steps.ver.outputs.code }} -PappVersionName=${{ steps.ver.outputs.name }} --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload Alpha APK
         uses: actions/upload-artifact@v4
         with:
-          name: zoyi-openosc-debug-apk
+          name: zoyi-openosc-${{ steps.ver.outputs.name }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

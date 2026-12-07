@@ -29,6 +29,7 @@ import com.zoyi.openosc.model.MeterMode
 import com.zoyi.openosc.transport.TransportState
 import com.zoyi.openosc.transport.TransportTarget
 import com.zoyi.openosc.ui.ConnectionDialog
+import com.zoyi.openosc.ui.components.DecodeLogDialog
 import com.zoyi.openosc.ui.components.ScpiConsoleDialog
 import com.zoyi.openosc.ui.components.TopInstrumentBar
 import com.zoyi.openosc.ui.dmm.DmmScreen
@@ -70,9 +71,11 @@ private fun ZoyiMainScreen(
     val dmmUnit by vm.dmmUnit.collectAsState()
     val dmmSecondary by vm.dmmSecondary.collectAsState()
     val dmmTrend by vm.dmmTrend.collectAsState()
+    val decodeState by vm.decodeState.collectAsState()
 
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
+    var showDecodeDialog by remember { mutableStateOf(false) }
     var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val requiredBlePermissions = remember {
@@ -136,6 +139,7 @@ private fun ZoyiMainScreen(
             MeterMode.SCOPE -> ScopeScreen(
                 frame = waveFrame,
                 deviceState = deviceState,
+                decodeState = decodeState,
                 onTriggerLevelChange = vm::setTriggerLevel,
                 onChannelToggle = vm::setChannelEnabled,
                 onChannelCouplingToggle = vm::toggleChannelCoupling,
@@ -152,6 +156,12 @@ private fun ZoyiMainScreen(
                 onToggleTriggerSlope = vm::toggleTriggerSlope,
                 onToggleTriggerNrej = vm::toggleTriggerNrej,
                 onForceTrigger = vm::forceTrigger,
+                onDecodeToggle = vm::setDecodeEnabled,
+                onDecodeProtocolChange = vm::setDecodeProtocol,
+                onDecodeBaudChange = vm::setDecodeBaud,
+                onDecodeSourceChange = vm::setDecodeSource,
+                onDecodeThresholdStep = vm::stepDecodeThreshold,
+                onOpenDecodeLog = { showDecodeDialog = true },
                 modifier = Modifier.weight(1f)
             )
 
@@ -200,6 +210,13 @@ private fun ZoyiMainScreen(
             lines = consoleLines,
             onSendCommand = { cmd -> vm.sendCommand(cmd) },
             onDismiss = { showConsoleDialog = false }
+        )
+    }
+
+    if (showDecodeDialog) {
+        DecodeLogDialog(
+            decodeState = decodeState,
+            onDismiss = { showDecodeDialog = false }
         )
     }
 }
