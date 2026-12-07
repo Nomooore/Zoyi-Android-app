@@ -46,6 +46,7 @@ class UsbCdcTransport(
         fun createProber(): UsbSerialProber {
             val table = ProbeTable()
             table.addProduct(ZOYI_VID, ZOYI_PID, CdcAcmSerialDriver::class.java)
+            table.addProduct(ZOYI_VID, 0x5740, CdcAcmSerialDriver::class.java)
             return UsbSerialProber(table)
         }
     }
@@ -93,20 +94,21 @@ class UsbCdcTransport(
 
                 val filter = IntentFilter(ACTION_USB_PERMISSION)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                    // System UsbManager sends the permission broadcast from system_server
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
                 } else {
                     @Suppress("UnspecifiedRegisterReceiverFlag")
                     context.registerReceiver(receiver, filter)
                 }
 
                 val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_MUTABLE
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 } else {
-                    0
+                    PendingIntent.FLAG_UPDATE_CURRENT
                 }
                 val pi = PendingIntent.getBroadcast(
                     context,
-                    0,
+                    device.deviceId,
                     Intent(ACTION_USB_PERMISSION).setPackage(context.packageName),
                     flags
                 )
@@ -152,12 +154,12 @@ class UsbCdcTransport(
 
                 serialPort.open(connection)
                 serialPort.setParameters(BAUD_RATE, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-                serialPort.dtr = true
-                serialPort.rts = true
+                runCatching { serialPort.dtr = true }
+                runCatching { serialPort.rts = true }
 
                 // Match desktop afterDtr() 200 ms settle before announcing link up
                 delay(DTR_SETTLE_MS)
-                serialPort.purgeHwBuffers(true, true)
+                runCatching { serialPort.purgeHwBuffers(true, true) }
 
                 port = serialPort
                 ioManager = SerialInputOutputManager(serialPort, this@UsbCdcTransport).also {

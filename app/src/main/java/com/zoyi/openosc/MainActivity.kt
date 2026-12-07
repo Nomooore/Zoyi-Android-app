@@ -172,6 +172,18 @@ private fun ZoyiMainScreen(
         }
     }
 
+    // Show exact connection error reason when USB/Wi-Fi/BLE fails
+    LaunchedEffect(transportState) {
+        val failed = transportState as? TransportState.Failed
+        if (failed != null) {
+            Toast.makeText(
+                context,
+                "Błąd połączenia: ${failed.reason}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
