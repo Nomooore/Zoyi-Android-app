@@ -8,16 +8,18 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -43,26 +45,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zoyi.openosc.ui.theme.ZoyiColors
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.sin
+
+private data class DmmFnItem(
+    val id: String,
+    val symbol: String,
+    val label: String,
+    val accent: Color
+)
+
+private val DmmFunctions = listOf(
+    DmmFnItem("DC V", "V⎓", "Napięcie DC", ZoyiColors.Ch1Yellow),
+    DmmFnItem("AC V", "V~", "Napięcie AC", ZoyiColors.Ch2Cyan),
+    DmmFnItem("DC mV", "mV⎓", "Miliwolty DC", ZoyiColors.Ch1Yellow),
+    DmmFnItem("AC mV", "mV~", "Miliwolty AC", ZoyiColors.Ch2Cyan),
+    DmmFnItem("Ω", "Ω", "Rezystancja", ZoyiColors.RunGreen),
+    DmmFnItem("Cont", "🔊", "Ciągłość", ZoyiColors.RunGreen),
+    DmmFnItem("Diode", "▶|", "Dioda", ZoyiColors.TriggerCoral),
+    DmmFnItem("Cap", "┤├", "Pojemność", ZoyiColors.AccentBlue),
+    DmmFnItem("Hz", "Hz", "Częstotliwość", ZoyiColors.Ch2Cyan),
+    DmmFnItem("Temp", "°C", "Temperatura", ZoyiColors.TriggerCoral)
+)
 
 /**
  * Digital Multimeter screen (SYST:MODE DMM).
  * Features a large AMOLED readout, interactive zoomable/scrollable trend chart,
- * AUTO/HOLD/REL toggles, and measurement function selector.
+ * LED-indicator action pills, and a symmetrical instrument function grid.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DmmScreen(
-    primaryValue: String = "12.487",
-    unit: String = "V DC",
-    secondaryText: String = "MIN 12.392 V   MAX 12.518 V   AVG 12.465 V",
-    trendSamples: List<Float> = remember {
-        List(60) { i -> 12.45f + 0.05f * sin(2.0 * PI * i / 18.0).toFloat() + ((i % 5) - 2) * 0.004f }
-    },
+    primaryValue: String = "----",
+    unit: String = "",
+    secondaryText: String = "Rozłączono",
+    trendSamples: List<Float> = emptyList(),
     onSelectFunction: (String) -> Unit = {},
     onToggleHold: (Boolean) -> Unit = {},
     onToggleRel: (Boolean) -> Unit = {},
@@ -74,135 +91,214 @@ fun DmmScreen(
     var rel by remember { mutableStateOf(false) }
     var autoRange by remember { mutableStateOf(true) }
 
-    val functions = listOf("DC V", "AC V", "DC mV", "AC mV", "Ω", "Cont", "Diode", "Cap", "Hz", "Temp")
+    val activeItem = DmmFunctions.firstOrNull { it.id == selectedFn } ?: DmmFunctions.first()
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(ZoyiColors.AmoledBg)
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Big AMOLED Digital Readout Card
+        val isWide = maxWidth > 600.dp
+        val columns = if (isWide) 5 else 2
+
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(ZoyiColors.SurfaceDark)
-                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(16.dp))
-                .padding(18.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = selectedFn,
-                    color = ZoyiColors.Ch2Cyan,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (autoRange) FlagBadge("AUTO", ZoyiColors.RunGreen)
-                    if (hold) FlagBadge("HOLD", ZoyiColors.Ch1Yellow)
-                    if (rel) FlagBadge("REL", ZoyiColors.TriggerCoral)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = primaryValue,
-                    color = ZoyiColors.TextPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 52.sp
-                )
-                Text(
-                    text = unit,
-                    color = ZoyiColors.Ch1Yellow,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = secondaryText,
-                color = ZoyiColors.TextMuted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp
-            )
-        }
-
-        // Large Interactive Trend Chart (pinch-to-zoom + scroll back in history)
-        DmmTrendChart(
-            samples = trendSamples,
-            unit = unit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-        )
-
-        // Action toggles (AUTO / HOLD / REL)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            DmmToggleChip("AUTO", autoRange, ZoyiColors.RunGreen, Modifier.weight(1f)) {
-                autoRange = !autoRange
-                onToggleAuto(autoRange)
-            }
-            DmmToggleChip("HOLD", hold, ZoyiColors.Ch1Yellow, Modifier.weight(1f)) {
-                hold = !hold
-                onToggleHold(hold)
-            }
-            DmmToggleChip("REL", rel, ZoyiColors.TriggerCoral, Modifier.weight(1f)) {
-                rel = !rel
-                onToggleRel(rel)
-            }
-        }
-
-        // Function selector grid
-        Text("Funkcja pomiaru", color = ZoyiColors.TextMuted, fontSize = 12.sp)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            functions.forEach { fn ->
-                val active = fn == selectedFn
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) ZoyiColors.AccentBlue.copy(alpha = 0.22f) else ZoyiColors.SurfaceElevated)
-                        .border(
-                            1.dp,
-                            if (active) ZoyiColors.AccentBlue else ZoyiColors.BorderSubtle,
-                            RoundedCornerShape(10.dp)
+            // Big AMOLED Digital Readout Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                activeItem.accent.copy(alpha = 0.08f),
+                                ZoyiColors.SurfaceDark
+                            )
                         )
-                        .clickable {
-                            selectedFn = fn
-                            onSelectFunction(fn)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                    .border(1.dp, activeItem.accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = activeItem.symbol,
+                            color = activeItem.accent,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = activeItem.label.uppercase(),
+                            color = ZoyiColors.TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (autoRange) FlagBadge("AUTO", ZoyiColors.RunGreen)
+                        if (hold) FlagBadge("HOLD", ZoyiColors.Ch1Yellow)
+                        if (rel) FlagBadge("REL", ZoyiColors.TriggerCoral)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = fn,
-                        color = if (active) ZoyiColors.AccentBlue else ZoyiColors.TextPrimary,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 14.sp
+                        text = primaryValue,
+                        color = ZoyiColors.TextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 50.sp
+                    )
+                    Text(
+                        text = unit,
+                        color = activeItem.accent,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 22.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
                     )
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = secondaryText,
+                    color = ZoyiColors.TextMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
             }
+
+            // Large Interactive Trend Chart (pinch-to-zoom + scroll back in history)
+            DmmTrendChart(
+                samples = trendSamples,
+                accentColor = activeItem.accent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+            )
+
+            // Action toggles with glowing status LED
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DmmTogglePill("AUTO", autoRange, ZoyiColors.RunGreen, Modifier.weight(1f)) {
+                    autoRange = !autoRange
+                    onToggleAuto(autoRange)
+                }
+                DmmTogglePill("HOLD", hold, ZoyiColors.Ch1Yellow, Modifier.weight(1f)) {
+                    hold = !hold
+                    onToggleHold(hold)
+                }
+                DmmTogglePill("REL Δ", rel, ZoyiColors.TriggerCoral, Modifier.weight(1f)) {
+                    rel = !rel
+                    onToggleRel(rel)
+                }
+            }
+
+            // Symmetrical Instrument Function Tiles
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DmmFunctions.chunked(columns).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { item ->
+                            val selected = item.id == selectedFn
+                            DmmFunctionTile(
+                                item = item,
+                                selected = selected,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    selectedFn = item.id
+                                    onSelectFunction(item.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DmmFunctionTile(
+    item: DmmFnItem,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bg = if (selected) {
+        Brush.verticalGradient(
+            listOf(item.accent.copy(alpha = 0.22f), item.accent.copy(alpha = 0.06f))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(ZoyiColors.SurfaceElevated, ZoyiColors.SurfaceDark)
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) item.accent else ZoyiColors.BorderSubtle,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) item.accent.copy(alpha = 0.2f) else ZoyiColors.AmoledBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = item.symbol,
+                color = if (selected) item.accent else ZoyiColors.TextPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+        }
+        Column {
+            Text(
+                text = item.id,
+                color = if (selected) ZoyiColors.TextPrimary else ZoyiColors.TextPrimary.copy(alpha = 0.85f),
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                maxLines = 1
+            )
+            Text(
+                text = item.label,
+                color = ZoyiColors.TextMuted,
+                fontSize = 10.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -211,9 +307,9 @@ fun DmmScreen(
 private fun FlagBadge(text: String, color: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(color.copy(alpha = 0.2f))
-            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
+            .background(color.copy(alpha = 0.18f))
+            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(text = text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -221,27 +317,35 @@ private fun FlagBadge(text: String, color: Color) {
 }
 
 @Composable
-private fun DmmToggleChip(
+private fun DmmTogglePill(
     label: String,
     active: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) color.copy(alpha = 0.22f) else ZoyiColors.SurfaceDark)
+            .background(if (active) color.copy(alpha = 0.18f) else ZoyiColors.SurfaceDark)
             .border(1.dp, if (active) color else ZoyiColors.BorderSubtle, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (active) color else ZoyiColors.TextMuted.copy(alpha = 0.4f))
+        )
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             color = if (active) color else ZoyiColors.TextMuted,
             fontWeight = FontWeight.Bold,
-            fontSize = 14.sp
+            fontSize = 13.sp
         )
     }
 }
@@ -249,11 +353,11 @@ private fun DmmToggleChip(
 @Composable
 private fun DmmTrendChart(
     samples: List<Float>,
-    unit: String,
+    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
     var hZoom by remember { mutableFloatStateOf(1f) }
-    var hPan by remember { mutableFloatStateOf(1f) } // 1f = pinned to newest (live) sample
+    var hPan by remember { mutableFloatStateOf(1f) }
 
     val curZoom by rememberUpdatedState(hZoom)
     val curPan by rememberUpdatedState(hPan)
@@ -311,7 +415,6 @@ private fun DmmTrendChart(
             val h = size.height
             val span = (vMax - vMin).takeIf { it > 1e-6f } ?: 1f
 
-            // Reference horizontal grid lines (top, mid, bottom)
             listOf(0f, h / 2f, h).forEach { gy ->
                 drawLine(
                     color = ZoyiColors.BorderSubtle,
@@ -348,23 +451,21 @@ private fun DmmTrendChart(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            ZoyiColors.Ch2Cyan.copy(alpha = 0.25f),
+                            accentColor.copy(alpha = 0.25f),
                             Color.Transparent
                         )
                     )
                 )
-                drawPath(path = linePath, color = ZoyiColors.Ch2Cyan, style = Stroke(width = 3.5f))
+                drawPath(path = linePath, color = accentColor, style = Stroke(width = 3.5f))
 
-                // Highlight newest visible point
                 drawCircle(
-                    color = ZoyiColors.Ch1Yellow,
-                    radius = 5.5f,
+                    color = ZoyiColors.TextPrimary,
+                    radius = 5f,
                     center = Offset(lastX, lastY)
                 )
             }
         }
 
-        // Top header: Title + Zoom/Reset chip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -392,18 +493,19 @@ private fun DmmTrendChart(
             )
         }
 
-        // Right Y-axis min / mid / max labels
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 8.dp, top = 26.dp, bottom = 12.dp)
-                .height(172.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.End
-        ) {
-            Text("%.3f".format(vMax), color = ZoyiColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("%.3f".format(vMid), color = ZoyiColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("%.3f".format(vMin), color = ZoyiColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        if (n >= 2) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp, top = 26.dp, bottom = 12.dp)
+                    .height(152.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text("%.3f".format(vMax), color = ZoyiColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text("%.3f".format(vMid), color = ZoyiColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text("%.3f".format(vMin), color = ZoyiColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -571,59 +572,77 @@ private fun MeasurementBar(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(ZoyiColors.SurfaceDark)
-            .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(8.dp))
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Channel toggle chip
-        Box(
+        // Channel selector card with LED dot
+        Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
-                .background(chColor.copy(alpha = 0.18f))
-                .border(1.dp, chColor.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(chColor.copy(alpha = 0.16f))
+                .border(1.dp, chColor.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
                 .clickable { measCh = if (measCh == 0) 1 else 0 }
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(chColor)
+            )
             Text(
                 text = "CH${measCh + 1}",
                 color = chColor,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
             )
         }
 
         if (m != null) {
-            MeasChip("Freq", m.freqHz?.let { formatSi(it, "Hz") } ?: "--", chColor)
-            MeasChip("T", m.periodS?.let { formatSi(it, "s") } ?: "--", chColor)
-            MeasChip("Vpp", "%.2fV".format(m.vpp), chColor)
-            MeasChip("RMS", "%.2fV".format(m.vRms), chColor)
-            MeasChip("Avg", "%.2fV".format(m.vAvg), chColor)
-            MeasChip("Max", "%.2fV".format(m.vMax), chColor)
-            MeasChip("Min", "%.2fV".format(m.vMin), chColor)
-            MeasChip("Duty", m.dutyPct?.let { "%.0f%%".format(it) } ?: "--", chColor)
+            MeasChip("FREQ", m.freqHz?.let { formatSi(it, "Hz") } ?: "--", chColor)
+            MeasChip("PERIOD", m.periodS?.let { formatSi(it, "s") } ?: "--", chColor)
+            MeasChip("VPP", "%.2f V".format(m.vpp), chColor)
+            MeasChip("RMS", "%.2f V".format(m.vRms), chColor)
+            MeasChip("AVG", "%.2f V".format(m.vAvg), chColor)
+            MeasChip("MAX", "%.2f V".format(m.vMax), chColor)
+            MeasChip("MIN", "%.2f V".format(m.vMin), chColor)
+            MeasChip("DUTY", m.dutyPct?.let { "%.0f%%".format(it) } ?: "--", chColor)
         } else {
-            MeasChip("Brak sygnału", "--", ZoyiColors.TextMuted)
+            MeasChip("SYGNAŁ", "Brak", ZoyiColors.TextMuted)
         }
-        MeasChip("Pts", "${activeCh.count}", ZoyiColors.TextPrimary)
-        MeasChip("Seq", "${frame.seq}", ZoyiColors.TextMuted)
+        MeasChip("PTS", "${activeCh.count}", ZoyiColors.TextPrimary)
+        MeasChip("SEQ", "${frame.seq}", ZoyiColors.TextMuted)
     }
 }
 
 @Composable
 private fun MeasChip(label: String, value: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "$label ", color = ZoyiColors.TextMuted, fontSize = 10.sp)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(ZoyiColors.SurfaceDark)
+            .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.Start
+    ) {
+        Text(
+            text = label,
+            color = ZoyiColors.TextMuted,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 9.sp
+        )
         Text(
             text = value,
             color = color,
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            lineHeight = 13.sp
         )
     }
 }
