@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 16
-val appVersionName = providers.gradleProperty("appVersionName").orNull ?: "0.1.0-alpha"
+val appVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 25
+val appVersionName = providers.gradleProperty("appVersionName").orNull ?: "0.2.0-alpha"
 val alphaKeystoreFile = file("alpha-debug.jks")
 
 android {

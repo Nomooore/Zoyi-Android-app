@@ -18,7 +18,7 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
 
 - **Konfiguracja, CI, Ikona & Uprawnienia:**
   - `settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `.gitignore`, `README.md`.
-  - `.github/workflows/build.yml` – workflow GitHub Actions (JDK 17 + Gradle 8.10.2, buduje `app-debug.apk` bez `gradle-wrapper.jar`). Automatycznie podbija wersję `0.1.0-alpha` -> `+0.0.1` na każdy commit (`git rev-list --count HEAD`) oraz cache'uje stały keystore `app/alpha-debug.jks` (`actions/cache@v4`), dzięki czemu kolejne APK aktualizują zainstalowaną aplikację bez odinstalowywania.
+  - `.github/workflows/build.yml` – workflow GitHub Actions (JDK 17 + Gradle 8.10.2, buduje `app-debug.apk` bez `gradle-wrapper.jar`). Automatycznie podbija wersję `0.2.0-alpha` -> `+0.0.1` na każdy commit (`git rev-list --count HEAD`, offset `25`), publikuje GitHub Release dla tagów `v*` oraz cache'uje stały keystore `app/alpha-debug.jks` (`actions/cache@v4`), dzięki czemu kolejne APK aktualizują zainstalowaną aplikację bez odinstalowywania.
   - `app/src/main/AndroidManifest.xml` (USB Host, `INTERNET`, `ACCESS_NETWORK_STATE`, `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `usesCleartextTraffic="true"`, ikony `ic_launcher` / `ic_launcher_round`).
   - `app/src/main/res/xml/device_filter.xml` (filtr USB dla STMicro CDC `VID=0x0483`, `PID=0x572A` / `1155:22314`).
   - Ikona adaptacyjna wektorowa: `res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `res/mipmap-anydpi-v26/ic_launcher.xml` i `ic_launcher_round.xml`.

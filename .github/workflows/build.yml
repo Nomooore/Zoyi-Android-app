@@ -3,9 +3,13 @@ name: Build Android Alpha APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -43,13 +47,13 @@ jobs:
               -dname "CN=ZoyiOpenOscAlpha,O=ZoyiAndroid,C=PL"
           fi
 
-      - name: Compute Alpha version (+0.0.1 per commit)
+      - name: Compute 0.2.x Alpha version (+0.0.1 per commit)
         id: ver
         run: |
           COMMITS=$(git rev-list --count HEAD)
-          PATCH=$((COMMITS - 16))
+          PATCH=$((COMMITS - 25))
           if [ "$PATCH" -lt 0 ]; then PATCH=0; fi
-          VER_NAME="0.1.${PATCH}-alpha"
+          VER_NAME="0.2.${PATCH}-alpha"
           echo "code=$COMMITS" >> "$GITHUB_OUTPUT"
           echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
           echo "Building versionCode=$COMMITS versionName=$VER_NAME"
@@ -68,3 +72,11 @@ jobs:
           name: zoyi-openosc-${{ steps.ver.outputs.name }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/debug/*.apk
+          prerelease: true
+          generate_release_notes: true
