@@ -36,6 +36,7 @@ fun TopInstrumentBar(
     isRunning: Boolean,
     demoEnabled: Boolean,
     firmwareUpdateAvailable: Boolean,
+    isDarkTheme: Boolean,
     onModeChange: (MeterMode) -> Unit,
     onToggleRunStop: () -> Unit,
     onSingle: () -> Unit,
@@ -44,6 +45,7 @@ fun TopInstrumentBar(
     onConnectionClick: () -> Unit,
     onExportClick: () -> Unit,
     onFirmwareClick: () -> Unit,
+    onToggleTheme: () -> Unit,
     onConsoleClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -162,6 +164,13 @@ fun TopInstrumentBar(
             color = if (firmwareUpdateAvailable) ZoyiColors.RunGreen else ZoyiColors.TextMuted,
             filled = firmwareUpdateAvailable,
             onClick = onFirmwareClick
+        )
+
+        ActionPill(
+            label = if (isDarkTheme) "☀" else "🌙",
+            color = ZoyiColors.Ch1Yellow,
+            filled = false,
+            onClick = onToggleTheme
         )
 
         ActionPill(

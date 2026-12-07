@@ -22,6 +22,7 @@ import com.zoyi.openosc.model.WaveBlockParser
 import com.zoyi.openosc.model.WaveFrame
 import com.zoyi.openosc.scpi.FramePump
 import com.zoyi.openosc.scpi.ScpiClient
+import com.zoyi.openosc.service.MeterConnectionService
 import com.zoyi.openosc.transport.BleGattTransport
 import com.zoyi.openosc.transport.ScpiTransport
 import com.zoyi.openosc.transport.TransportState
@@ -68,6 +69,34 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _demoEnabled = MutableStateFlow(false)
     val demoEnabled: StateFlow<Boolean> = _demoEnabled.asStateFlow()
+
+    private val _isDarkTheme = MutableStateFlow(true)
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    private var lastNotifUpdateMs = 0L
+
+    fun toggleTheme() {
+        _isDarkTheme.value = !_isDarkTheme.value
+    }
+
+    private fun refreshStatusNotification(force: Boolean = false) {
+        val st = _transportState.value
+        if (st !is TransportState.Connected) {
+            MeterConnectionService.update(getApplication(), connected = false)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastNotifUpdateMs < 900L) return
+        lastNotifUpdateMs = now
+
+        val title = "ZOYI Połączono • ${st.target.label}"
+        val text = when (_activeMode.value) {
+            MeterMode.DMM -> "Multimetr (${_dmmFunction.value}): ${_dmmPrimary.value} ${_dmmUnit.value}".trim()
+            MeterMode.SCOPE -> "Oscyloskop (SCOP) • ${if (_isRunning.value) "RUN" else "STOP"}"
+            MeterMode.GENERATOR -> "Generator sygnału (GEN)"
+        }
+        MeterConnectionService.update(getApplication(), connected = true, title = title, text = text)
+    }
 
     private val _waveFrame = MutableStateFlow(WaveFrame())
     val waveFrame: StateFlow<WaveFrame> = _waveFrame.asStateFlow()
@@ -454,8 +483,10 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             next.state.collect { st ->
                 _transportState.value = st
                 if (st is TransportState.Connected) {
+                    refreshStatusNotification(force = true)
                     startSession(next)
                 } else if (st is TransportState.Disconnected || st is TransportState.Failed) {
+                    refreshStatusNotification(force = true)
                     stopSession()
                 }
             }
@@ -470,6 +501,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         stopSession()
         transportCollectJob?.cancel()
         transportCollectJob = null
+        MeterConnectionService.update(getApplication(), connected = false)
         viewModelScope.launch {
             activeTransport.disconnect()
             _transportState.value = TransportState.Disconnected
@@ -583,6 +615,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             _dmmPrimary.value = formatted
             _dmmUnit.value = unit
             recordDmmSample(_dmmFunction.value, formatted, value, unit)
+            refreshStatusNotification(force = false)
             val updated = (_dmmTrend.value + value.toFloat()).takeLast(120)
             _dmmTrend.value = updated
             val tMin = updated.minOrNull() ?: value.toFloat()
@@ -617,12 +650,14 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMode(mode: MeterMode) {
         _activeMode.value = mode
+        refreshStatusNotification(force = true)
         sendCommand("SYST:MODE ${mode.scpiName}")
     }
 
     fun toggleRunStop() {
         val next = !_isRunning.value
         _isRunning.value = next
+        refreshStatusNotification(force = true)
         sendCommand(if (next) "RUN" else "STOP")
     }
 

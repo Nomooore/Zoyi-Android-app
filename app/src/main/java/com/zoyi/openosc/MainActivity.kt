@@ -54,8 +54,26 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         setContent {
-            ZoyiOpenOscTheme {
-                ZoyiMainScreen()
+            val vm: ScopeViewModel = viewModel()
+            val isDarkTheme by vm.isDarkTheme.collectAsState()
+
+            LaunchedEffect(isDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                )
+            }
+
+            ZoyiOpenOscTheme(darkTheme = isDarkTheme) {
+                ZoyiMainScreen(vm = vm, isDarkTheme = isDarkTheme)
             }
         }
     }
@@ -63,7 +81,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ZoyiMainScreen(
-    vm: ScopeViewModel = viewModel()
+    vm: ScopeViewModel,
+    isDarkTheme: Boolean
 ) {
     val context = LocalContext.current
     val transportState by vm.transportState.collectAsState()
@@ -94,6 +113,18 @@ private fun ZoyiMainScreen(
     var showFirmwareDialog by remember { mutableStateOf(false) }
     var pendingExportFormat by remember { mutableStateOf<ExportFormat?>(null) }
     var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     // Notify user when a newer OpenOSC firmware release is detected on connect
     LaunchedEffect(fwCheckState) {
@@ -191,6 +222,7 @@ private fun ZoyiMainScreen(
             isRunning = isRunning,
             demoEnabled = demoEnabled,
             firmwareUpdateAvailable = fwCheckState is FirmwareCheckState.UpdateAvailable,
+            isDarkTheme = isDarkTheme,
             onModeChange = vm::setMode,
             onToggleRunStop = vm::toggleRunStop,
             onSingle = vm::triggerSingle,
@@ -206,6 +238,7 @@ private fun ZoyiMainScreen(
             },
             onExportClick = { showExportDialog = true },
             onFirmwareClick = { showFirmwareDialog = true },
+            onToggleTheme = vm::toggleTheme,
             onConsoleClick = { showConsoleDialog = true }
         )
 
@@ -273,6 +306,7 @@ private fun ZoyiMainScreen(
             onScanBle = { runWithBlePermission { vm.scanBleDevices() } },
             onConnect = { target ->
                 showConnectDialog = false
+                ensureNotificationPermission()
                 if (target is TransportTarget.Ble) {
                     runWithBlePermission { vm.connect(target) }
                 } else {

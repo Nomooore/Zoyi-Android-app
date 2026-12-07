@@ -14,18 +14,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import com.zoyi.openosc.math.LanczosKernel
 import com.zoyi.openosc.model.ChannelFrame
 import com.zoyi.openosc.model.WaveFrame
-
-private val ScopeBg = Color(0xFF0D1117)
-private val GridLine = Color(0xFF21262D)
-private val GridCenterLine = Color(0xFF30363D)
-private val Ch1Color = Color(0xFFFFD54F)
-private val Ch2Color = Color(0xFF4FC3F7)
-private val TrigColor = Color(0xFFFF7043)
+import com.zoyi.openosc.ui.theme.ZoyiColors
 
 /**
  * Core oscilloscope plot in Jetpack Compose Canvas.
- * Supports horizontal zoom [hZoom] (>= 1f) and normalized pan [hPan] (0f..1f),
- * Lanczos sin(x)/x upsampling, Peak min/max envelope bars, and trigger level marker.
+ * Adapts to Dark AMOLED and Light themes automatically via ZoyiColors.
  */
 @Composable
 fun WaveCanvas(
@@ -36,21 +29,28 @@ fun WaveCanvas(
     hPan: Float = 0.5f,
     modifier: Modifier = Modifier
 ) {
+    val scopeBg = ZoyiColors.SurfaceDark
+    val gridLine = ZoyiColors.BorderSubtle.copy(alpha = 0.65f)
+    val gridCenter = ZoyiColors.BorderSubtle
+    val ch1Color = ZoyiColors.Ch1Yellow
+    val ch2Color = ZoyiColors.Ch2Cyan
+    val trigColor = ZoyiColors.TriggerCoral
+
     Canvas(
-        modifier = modifier.background(ScopeBg)
+        modifier = modifier.background(scopeBg)
     ) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
 
-        drawGrid(w, h)
+        drawGrid(w, h, gridLine, gridCenter)
 
         clipRect(left = 0f, top = 0f, right = w, bottom = h) {
             if (frame.ch1.valid) {
-                drawChannel(frame.ch1, Ch1Color, w, h, useLanczos, hZoom, hPan)
+                drawChannel(frame.ch1, ch1Color, w, h, useLanczos, hZoom, hPan)
             }
             if (frame.ch2.valid) {
-                drawChannel(frame.ch2, Ch2Color, w, h, useLanczos, hZoom, hPan)
+                drawChannel(frame.ch2, ch2Color, w, h, useLanczos, hZoom, hPan)
             }
 
             if (triggerLevelVolts != null && frame.ch1.valid && frame.ch1.vdiv > 0.0) {
@@ -58,7 +58,7 @@ fun WaveCanvas(
                 val y = (h / 2f) - (divs.toFloat() * (h / 8f))
                 if (y in 0f..h) {
                     drawLine(
-                        color = TrigColor.copy(alpha = 0.75f),
+                        color = trigColor.copy(alpha = 0.75f),
                         start = Offset(0f, y),
                         end = Offset(w, y),
                         strokeWidth = 2f,
@@ -70,13 +70,13 @@ fun WaveCanvas(
     }
 }
 
-private fun DrawScope.drawGrid(w: Float, h: Float) {
+private fun DrawScope.drawGrid(w: Float, h: Float, gridLine: Color, gridCenter: Color) {
     val cols = 10
     val rows = 8
     for (c in 1 until cols) {
         val x = w * c / cols
         drawLine(
-            color = if (c == cols / 2) GridCenterLine else GridLine,
+            color = if (c == cols / 2) gridCenter else gridLine,
             start = Offset(x, 0f),
             end = Offset(x, h),
             strokeWidth = if (c == cols / 2) 1.5f else 1f
@@ -85,13 +85,13 @@ private fun DrawScope.drawGrid(w: Float, h: Float) {
     for (r in 1 until rows) {
         val y = h * r / rows
         drawLine(
-            color = if (r == rows / 2) GridCenterLine else GridLine,
+            color = if (r == rows / 2) gridCenter else gridLine,
             start = Offset(0f, y),
             end = Offset(w, y),
             strokeWidth = if (r == rows / 2) 1.5f else 1f
         )
     }
-    drawRect(color = GridCenterLine, style = Stroke(width = 2f))
+    drawRect(color = gridCenter, style = Stroke(width = 2f))
 }
 
 private fun DrawScope.drawChannel(
