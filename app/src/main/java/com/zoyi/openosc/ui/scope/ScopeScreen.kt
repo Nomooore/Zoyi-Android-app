@@ -118,7 +118,7 @@ fun ScopeScreen(
                         onTimeScaleStep = onTimeScaleStep,
                         onSweepChange = onSweepChange,
                         modifier = Modifier
-                            .width(236.dp)
+                            .width(216.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -159,7 +159,7 @@ fun ScopeScreen(
                         onSweepChange = onSweepChange,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
+                            .height(190.dp)
                     )
                 }
             }
@@ -305,7 +305,7 @@ private fun ScopePlotColumn(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Overview Strip synced with hZoom and hPan
         OverviewStrip(
@@ -313,10 +313,10 @@ private fun ScopePlotColumn(
             hPan = hPan,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
+                .height(18.dp)
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Measurement Bar
         MeasurementBar(
