@@ -663,6 +663,7 @@ private fun OverviewStrip(
     hPan: Float,
     modifier: Modifier = Modifier
 ) {
+    val accentBlue = ZoyiColors.AccentBlue
     Canvas(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
@@ -674,12 +675,12 @@ private fun OverviewStrip(
         val boxWidth = (w / hZoom.coerceAtLeast(1f)).coerceIn(8f, w)
         val boxStart = (w - boxWidth) * hPan.coerceIn(0f, 1f)
         drawRect(
-            color = ZoyiColors.AccentBlue.copy(alpha = 0.18f),
+            color = accentBlue.copy(alpha = 0.18f),
             topLeft = Offset(boxStart, 0f),
             size = Size(boxWidth, h)
         )
         drawRect(
-            color = ZoyiColors.AccentBlue.copy(alpha = 0.75f),
+            color = accentBlue.copy(alpha = 0.75f),
             topLeft = Offset(boxStart, 0f),
             size = Size(boxWidth, h),
             style = Stroke(width = 1.5f)

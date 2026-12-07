@@ -277,6 +277,7 @@ private fun GenShapeTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        val mutedColor = ZoyiColors.TextMuted
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -287,7 +288,7 @@ private fun GenShapeTile(
             val mid = h / 2f
             val amp = h * 0.38f
             val path = Path()
-            val color = if (selected) accent else ZoyiColors.TextMuted
+            val color = if (selected) accent else mutedColor
             val steps = 36
             for (i in 0..steps) {
                 val t = i.toFloat() / steps
@@ -339,6 +340,7 @@ private fun GenWaveformPreview(
                 RoundedCornerShape(14.dp)
             )
     ) {
+        val borderColor = ZoyiColors.BorderSubtle
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -349,8 +351,8 @@ private fun GenWaveformPreview(
             val midY = h / 2f
             val amp = h * 0.4f
 
-            drawLine(ZoyiColors.BorderSubtle, Offset(0f, midY), Offset(w, midY), strokeWidth = 1f)
-            drawLine(ZoyiColors.BorderSubtle.copy(alpha = 0.5f), Offset(w / 2f, 0f), Offset(w / 2f, h), strokeWidth = 1f)
+            drawLine(borderColor, Offset(0f, midY), Offset(w, midY), strokeWidth = 1f)
+            drawLine(borderColor.copy(alpha = 0.5f), Offset(w / 2f, 0f), Offset(w / 2f, h), strokeWidth = 1f)
 
             val cycles = 2.5f
             val d = (dutyPercent / 100f).coerceIn(0.01f, 0.99f)

@@ -52,17 +52,25 @@ import kotlin.math.floor
 private enum class DmmCategory(
     val symbol: String,
     val title: String,
-    val subtitle: String,
-    val accent: Color
+    val subtitle: String
 ) {
-    VOLT("V", "Volt", "Napięcie V / mV", ZoyiColors.Ch1Yellow),
-    AMP("A", "Amper", "Prąd A / mA", ZoyiColors.TriggerCoral),
-    OHM("Ω", "Ohm", "Rezystancja", ZoyiColors.RunGreen),
-    CONT("🔊", "Ciągłość", "Brzęczyk", ZoyiColors.RunGreen),
-    DIODE("▶|", "Dioda", "Złącze P-N", ZoyiColors.Ch2Cyan),
-    CAP("┤├", "Pojemność", "Kondensatory", ZoyiColors.AccentBlue),
-    TEMP("°C", "Temp", "Termopara", ZoyiColors.TriggerCoral),
-    FREQ("Hz", "Częst.", "Częstotliwość", ZoyiColors.Ch2Cyan)
+    VOLT("V", "Volt", "Napięcie V / mV"),
+    AMP("A", "Amper", "Prąd A / mA"),
+    OHM("Ω", "Ohm", "Rezystancja"),
+    CONT("🔊", "Ciągłość", "Brzęczyk"),
+    DIODE("▶|", "Dioda", "Złącze P-N"),
+    CAP("┤├", "Pojemność", "Kondensatory"),
+    TEMP("°C", "Temp", "Termopara"),
+    FREQ("Hz", "Częst.", "Częstotliwość");
+
+    @Composable
+    fun accentColor(): Color = when (this) {
+        VOLT -> ZoyiColors.Ch1Yellow
+        AMP, TEMP -> ZoyiColors.TriggerCoral
+        OHM, CONT -> ZoyiColors.RunGreen
+        DIODE, FREQ -> ZoyiColors.Ch2Cyan
+        CAP -> ZoyiColors.AccentBlue
+    }
 }
 
 /**
@@ -109,7 +117,7 @@ fun DmmScreen(
     val activeAccent = if ((category == DmmCategory.VOLT || category == DmmCategory.AMP) && isAc) {
         ZoyiColors.Ch2Cyan
     } else {
-        category.accent
+        category.accentColor()
     }
 
     val activeHeaderLabel = when (category) {
@@ -378,7 +386,7 @@ private fun DmmCategoryTile(
 ) {
     val bg = if (selected) {
         Brush.verticalGradient(
-            listOf(category.accent.copy(alpha = 0.22f), category.accent.copy(alpha = 0.06f))
+            listOf(category.accentColor().copy(alpha = 0.22f), category.accentColor().copy(alpha = 0.06f))
         )
     } else {
         Brush.verticalGradient(
@@ -392,7 +400,7 @@ private fun DmmCategoryTile(
             .background(bg)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) category.accent else ZoyiColors.BorderSubtle,
+                color = if (selected) category.accentColor() else ZoyiColors.BorderSubtle,
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
@@ -404,12 +412,12 @@ private fun DmmCategoryTile(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (selected) category.accent.copy(alpha = 0.2f) else ZoyiColors.AmoledBg),
+                .background(if (selected) category.accentColor().copy(alpha = 0.2f) else ZoyiColors.AmoledBg),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = category.symbol,
-                color = if (selected) category.accent else ZoyiColors.TextPrimary,
+                color = if (selected) category.accentColor() else ZoyiColors.TextPrimary,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
@@ -535,6 +543,8 @@ private fun DmmTrendChart(
                 }
             }
     ) {
+        val borderSubtle = ZoyiColors.BorderSubtle
+        val textPrimary = ZoyiColors.TextPrimary
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -547,7 +557,7 @@ private fun DmmTrendChart(
 
             listOf(0f, h / 2f, h).forEach { gy ->
                 drawLine(
-                    color = ZoyiColors.BorderSubtle,
+                    color = borderSubtle,
                     start = Offset(0f, gy),
                     end = Offset(w, gy),
                     strokeWidth = 1f
@@ -589,7 +599,7 @@ private fun DmmTrendChart(
                 drawPath(path = linePath, color = accentColor, style = Stroke(width = 3.5f))
 
                 drawCircle(
-                    color = ZoyiColors.TextPrimary,
+                    color = textPrimary,
                     radius = 5f,
                     center = Offset(lastX, lastY)
                 )

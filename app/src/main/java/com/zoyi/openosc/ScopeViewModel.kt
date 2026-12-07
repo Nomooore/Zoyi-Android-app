@@ -543,7 +543,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             }
             is TransportTarget.Ble -> {
                 prefs.lastBleAddress = target.address
-                prefs.lastBleName = target.name
+                prefs.lastBleName = target.name ?: ""
             }
             is TransportTarget.Usb -> Unit
         }
@@ -1078,11 +1078,15 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         calPollJob = viewModelScope.launch {
-            runCatching {
-                client.send("WAV:SNAP")
-                client.send(cmd)
-            }.onFailure { err ->
-                _calWizardState.value = _calWizardState.value.copy(active = false, errorText = err.message)
+            val sendRes = runCatching {
+                client.command("WAV:SNAP")
+                client.command(cmd)
+            }
+            if (sendRes.isFailure) {
+                _calWizardState.value = _calWizardState.value.copy(
+                    active = false,
+                    errorText = sendRes.exceptionOrNull()?.message
+                )
                 return@launch
             }
 
