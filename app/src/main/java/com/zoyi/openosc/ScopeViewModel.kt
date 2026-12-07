@@ -224,6 +224,10 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             "AC V" -> Triple(230.2 + wave * 0.8 + jitter * 10.0, "V AC", "%.2f")
             "DC mV" -> Triple(48.5 + wave * 1.4 + jitter * 20.0, "mV DC", "%.2f")
             "AC mV" -> Triple(15.2 + wave * 0.9 + jitter * 10.0, "mV AC", "%.2f")
+            "DC A" -> Triple(1.245 + wave * 0.03 + jitter * 0.5, "A DC", "%.3f")
+            "AC A" -> Triple(0.842 + wave * 0.02 + jitter * 0.3, "A AC", "%.3f")
+            "DC mA" -> Triple(24.6 + wave * 0.8 + jitter * 5.0, "mA DC", "%.2f")
+            "AC mA" -> Triple(12.4 + wave * 0.5 + jitter * 4.0, "mA AC", "%.2f")
             "Ω" -> Triple(470.4 + wave * 0.6 + jitter * 5.0, "Ω", "%.2f")
             "Cont" -> Triple(0.35 + (rng.nextDouble() - 0.5) * 0.04, "Ω", "%.2f")
             "Diode" -> Triple(0.612 + wave * 0.004 + jitter * 0.1, "V", "%.3f")
@@ -257,8 +261,12 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         val scpiConf = when (fn) {
             "DC V" -> "CONF:VOLT:DC"
             "AC V" -> "CONF:VOLT:AC"
-            "DC mV" -> "CONF:VOLT:DC 0.4"
-            "AC mV" -> "CONF:VOLT:AC 0.4"
+            "DC mV" -> "CONF:MVOL:DC"
+            "AC mV" -> "CONF:MVOL:AC"
+            "DC A" -> "CONF:CURR:DC"
+            "AC A" -> "CONF:CURR:AC"
+            "DC mA" -> "CONF:MCUR:DC"
+            "AC mA" -> "CONF:MCUR:AC"
             "Ω" -> "CONF:RES"
             "Cont" -> "CONF:CONT"
             "Diode" -> "CONF:DIOD"

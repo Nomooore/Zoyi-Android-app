@@ -49,30 +49,25 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
-private data class DmmFnItem(
-    val id: String,
+private enum class DmmCategory(
     val symbol: String,
-    val label: String,
+    val title: String,
+    val subtitle: String,
     val accent: Color
-)
-
-private val DmmFunctions = listOf(
-    DmmFnItem("DC V", "V⎓", "Napięcie DC", ZoyiColors.Ch1Yellow),
-    DmmFnItem("AC V", "V~", "Napięcie AC", ZoyiColors.Ch2Cyan),
-    DmmFnItem("DC mV", "mV⎓", "Miliwolty DC", ZoyiColors.Ch1Yellow),
-    DmmFnItem("AC mV", "mV~", "Miliwolty AC", ZoyiColors.Ch2Cyan),
-    DmmFnItem("Ω", "Ω", "Rezystancja", ZoyiColors.RunGreen),
-    DmmFnItem("Cont", "🔊", "Ciągłość", ZoyiColors.RunGreen),
-    DmmFnItem("Diode", "▶|", "Dioda", ZoyiColors.TriggerCoral),
-    DmmFnItem("Cap", "┤├", "Pojemność", ZoyiColors.AccentBlue),
-    DmmFnItem("Hz", "Hz", "Częstotliwość", ZoyiColors.Ch2Cyan),
-    DmmFnItem("Temp", "°C", "Temperatura", ZoyiColors.TriggerCoral)
-)
+) {
+    VOLT("V", "Volt", "Napięcie V / mV", ZoyiColors.Ch1Yellow),
+    AMP("A", "Amper", "Prąd A / mA", ZoyiColors.TriggerCoral),
+    OHM("Ω", "Ohm", "Rezystancja", ZoyiColors.RunGreen),
+    CONT("🔊", "Ciągłość", "Brzęczyk", ZoyiColors.RunGreen),
+    DIODE("▶|", "Dioda", "Złącze P-N", ZoyiColors.Ch2Cyan),
+    CAP("┤├", "Pojemność", "Kondensatory", ZoyiColors.AccentBlue),
+    TEMP("°C", "Temp", "Termopara", ZoyiColors.TriggerCoral),
+    FREQ("Hz", "Częst.", "Częstotliwość", ZoyiColors.Ch2Cyan)
+}
 
 /**
  * Digital Multimeter screen (SYST:MODE DMM).
- * Features a large AMOLED readout, interactive zoomable/scrollable trend chart,
- * LED-indicator action pills, and a symmetrical instrument function grid.
+ * Selecting Volt or Amper reveals a clean [DC | AC] + [V/mV or A/mA] sub-bar right at the top.
  */
 @Composable
 fun DmmScreen(
@@ -86,29 +81,54 @@ fun DmmScreen(
     onToggleAuto: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedFn by remember { mutableStateOf("DC V") }
+    var category by remember { mutableStateOf(DmmCategory.VOLT) }
+    var isAc by remember { mutableStateOf(false) }
+    var isMilli by remember { mutableStateOf(false) }
     var hold by remember { mutableStateOf(false) }
     var rel by remember { mutableStateOf(false) }
     var autoRange by remember { mutableStateOf(true) }
 
-    val activeItem = DmmFunctions.firstOrNull { it.id == selectedFn } ?: DmmFunctions.first()
+    fun emitSelection(cat: DmmCategory, ac: Boolean, milli: Boolean) {
+        val fn = when (cat) {
+            DmmCategory.VOLT -> "${if (ac) "AC" else "DC"} ${if (milli) "mV" else "V"}"
+            DmmCategory.AMP -> "${if (ac) "AC" else "DC"} ${if (milli) "mA" else "A"}"
+            DmmCategory.OHM -> "Ω"
+            DmmCategory.CONT -> "Cont"
+            DmmCategory.DIODE -> "Diode"
+            DmmCategory.CAP -> "Cap"
+            DmmCategory.TEMP -> "Temp"
+            DmmCategory.FREQ -> "Hz"
+        }
+        onSelectFunction(fn)
+    }
+
+    val activeAccent = if ((category == DmmCategory.VOLT || category == DmmCategory.AMP) && isAc) {
+        ZoyiColors.Ch2Cyan
+    } else {
+        category.accent
+    }
+
+    val activeHeaderLabel = when (category) {
+        DmmCategory.VOLT -> "${if (isAc) "AC" else "DC"} ${if (isMilli) "MILIWOLTY (mV)" else "NAPIĘCIE (V)"}"
+        DmmCategory.AMP -> "${if (isAc) "AC" else "DC"} ${if (isMilli) "MILIAMPERY (mA)" else "PRĄD (A)"}"
+        else -> category.subtitle.uppercase()
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(ZoyiColors.AmoledBg)
     ) {
-        val isWide = maxWidth > 600.dp
-        val columns = if (isWide) 5 else 2
+        val columns = if (maxWidth > 600.dp) 4 else 2
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Big AMOLED Digital Readout Card
+            // Big AMOLED Digital Readout Card + Integrated DC/AC & V/mV or A/mA sub-selector
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -116,12 +136,12 @@ fun DmmScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                activeItem.accent.copy(alpha = 0.08f),
+                                activeAccent.copy(alpha = 0.09f),
                                 ZoyiColors.SurfaceDark
                             )
                         )
                     )
-                    .border(1.dp, activeItem.accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .border(1.dp, activeAccent.copy(alpha = 0.38f), RoundedCornerShape(16.dp))
                     .padding(16.dp)
             ) {
                 Row(
@@ -129,22 +149,12 @@ fun DmmScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = activeItem.symbol,
-                            color = activeItem.accent,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = activeItem.label.uppercase(),
-                            color = ZoyiColors.TextMuted,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
+                    Text(
+                        text = activeHeaderLabel,
+                        color = activeAccent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (autoRange) FlagBadge("AUTO", ZoyiColors.RunGreen)
                         if (hold) FlagBadge("HOLD", ZoyiColors.Ch1Yellow)
@@ -152,7 +162,76 @@ fun DmmScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                // Sub-options right at the top when Volt or Amper is active!
+                if (category == DmmCategory.VOLT || category == DmmCategory.AMP) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // DC / AC segmented pill
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(ZoyiColors.AmoledBg)
+                                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(9.dp))
+                                .padding(2.dp)
+                        ) {
+                            SubModeChip(
+                                text = "DC ⎓",
+                                selected = !isAc,
+                                accent = ZoyiColors.Ch1Yellow,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                isAc = false
+                                emitSelection(category, ac = false, milli = isMilli)
+                            }
+                            SubModeChip(
+                                text = "AC ~",
+                                selected = isAc,
+                                accent = ZoyiColors.Ch2Cyan,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                isAc = true
+                                emitSelection(category, ac = true, milli = isMilli)
+                            }
+                        }
+
+                        // V / mV or A / mA segmented pill
+                        val baseUnit = if (category == DmmCategory.VOLT) "V" else "A"
+                        val milliUnit = if (category == DmmCategory.VOLT) "mV" else "mA"
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(ZoyiColors.AmoledBg)
+                                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(9.dp))
+                                .padding(2.dp)
+                        ) {
+                            SubModeChip(
+                                text = baseUnit,
+                                selected = !isMilli,
+                                accent = activeAccent,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                isMilli = false
+                                emitSelection(category, ac = isAc, milli = false)
+                            }
+                            SubModeChip(
+                                text = milliUnit,
+                                selected = isMilli,
+                                accent = activeAccent,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                isMilli = true
+                                emitSelection(category, ac = isAc, milli = true)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     verticalAlignment = Alignment.Bottom,
@@ -167,7 +246,7 @@ fun DmmScreen(
                     )
                     Text(
                         text = unit,
-                        color = activeItem.accent,
+                        color = activeAccent,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 22.sp,
@@ -188,10 +267,10 @@ fun DmmScreen(
             // Large Interactive Trend Chart (pinch-to-zoom + scroll back in history)
             DmmTrendChart(
                 samples = trendSamples,
-                accentColor = activeItem.accent,
+                accentColor = activeAccent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(185.dp)
             )
 
             // Action toggles with glowing status LED
@@ -213,22 +292,22 @@ fun DmmScreen(
                 }
             }
 
-            // Symmetrical Instrument Function Tiles
+            // Symmetrical 8-category Instrument Grid
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DmmFunctions.chunked(columns).forEach { rowItems ->
+                DmmCategory.entries.chunked(columns).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowItems.forEach { item ->
-                            val selected = item.id == selectedFn
-                            DmmFunctionTile(
-                                item = item,
+                        rowItems.forEach { cat ->
+                            val selected = cat == category
+                            DmmCategoryTile(
+                                category = cat,
                                 selected = selected,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
-                                    selectedFn = item.id
-                                    onSelectFunction(item.id)
+                                    category = cat
+                                    emitSelection(cat, ac = isAc, milli = isMilli)
                                 }
                             )
                         }
@@ -240,15 +319,41 @@ fun DmmScreen(
 }
 
 @Composable
-private fun DmmFunctionTile(
-    item: DmmFnItem,
+private fun SubModeChip(
+    text: String,
+    selected: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent else ZoyiColors.TextMuted,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun DmmCategoryTile(
+    category: DmmCategory,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val bg = if (selected) {
         Brush.verticalGradient(
-            listOf(item.accent.copy(alpha = 0.22f), item.accent.copy(alpha = 0.06f))
+            listOf(category.accent.copy(alpha = 0.22f), category.accent.copy(alpha = 0.06f))
         )
     } else {
         Brush.verticalGradient(
@@ -262,7 +367,7 @@ private fun DmmFunctionTile(
             .background(bg)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) item.accent else ZoyiColors.BorderSubtle,
+                color = if (selected) category.accent else ZoyiColors.BorderSubtle,
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
@@ -274,12 +379,12 @@ private fun DmmFunctionTile(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (selected) item.accent.copy(alpha = 0.2f) else ZoyiColors.AmoledBg),
+                .background(if (selected) category.accent.copy(alpha = 0.2f) else ZoyiColors.AmoledBg),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = item.symbol,
-                color = if (selected) item.accent else ZoyiColors.TextPrimary,
+                text = category.symbol,
+                color = if (selected) category.accent else ZoyiColors.TextPrimary,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
@@ -287,14 +392,14 @@ private fun DmmFunctionTile(
         }
         Column {
             Text(
-                text = item.id,
+                text = category.title,
                 color = if (selected) ZoyiColors.TextPrimary else ZoyiColors.TextPrimary.copy(alpha = 0.85f),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 maxLines = 1
             )
             Text(
-                text = item.label,
+                text = category.subtitle,
                 color = ZoyiColors.TextMuted,
                 fontSize = 10.sp,
                 maxLines = 1
@@ -498,7 +603,7 @@ private fun DmmTrendChart(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 8.dp, top = 26.dp, bottom = 12.dp)
-                    .height(152.dp),
+                    .height(147.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End
             ) {
