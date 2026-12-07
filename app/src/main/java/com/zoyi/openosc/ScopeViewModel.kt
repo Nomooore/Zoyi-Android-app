@@ -27,10 +27,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Central ViewModel managing transport lifecycle, ScpiClient, FramePump,
- * live WaveFrame / DeviceState streams, and SCPI console logs.
+ * live WaveFrame / DeviceState streams, DMM live readings, and interactive Demo mode.
  */
 class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -44,6 +45,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private var transportCollectJob: Job? = null
     private var trafficCollectJob: Job? = null
     private var acqLoopJob: Job? = null
+    private var demoLoopJob: Job? = null
 
     private val _transportState = MutableStateFlow<TransportState>(TransportState.Disconnected)
     val transportState: StateFlow<TransportState> = _transportState.asStateFlow()
@@ -54,7 +56,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private val _isRunning = MutableStateFlow(true)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
-    private val _waveFrame = MutableStateFlow(createDemoFrame())
+    private val _waveFrame = MutableStateFlow(createDemoFrame(0.0, 1))
     val waveFrame: StateFlow<WaveFrame> = _waveFrame.asStateFlow()
 
     private val _deviceState = MutableStateFlow(
@@ -76,6 +78,140 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _bleScanning = MutableStateFlow(false)
     val bleScanning: StateFlow<Boolean> = _bleScanning.asStateFlow()
+
+    // Live DMM state (updated by Demo mode when disconnected or SCPI polling when connected)
+    private val _dmmFunction = MutableStateFlow("DC V")
+    val dmmFunction: StateFlow<String> = _dmmFunction.asStateFlow()
+
+    private val _dmmPrimary = MutableStateFlow("12.487")
+    val dmmPrimary: StateFlow<String> = _dmmPrimary.asStateFlow()
+
+    private val _dmmUnit = MutableStateFlow("V DC")
+    val dmmUnit: StateFlow<String> = _dmmUnit.asStateFlow()
+
+    private val _dmmSecondary = MutableStateFlow("MIN 12.410 V   MAX 12.502 V   AVG 12.465 V")
+    val dmmSecondary: StateFlow<String> = _dmmSecondary.asStateFlow()
+
+    private val _dmmTrend = MutableStateFlow(
+        List(30) { i -> 12.45f + 0.04f * sin(2.0 * PI * i / 18.0).toFloat() }
+    )
+    val dmmTrend: StateFlow<List<Float>> = _dmmTrend.asStateFlow()
+
+    private var dmmHold = false
+    private var dmmRel = false
+    private var dmmRelZero = 0.0
+    private var lastRawDmmSample = 12.48
+
+    init {
+        startDemoLoop()
+    }
+
+    private fun startDemoLoop() {
+        demoLoopJob?.cancel()
+        demoLoopJob = viewModelScope.launch {
+            var phase = 0.0
+            var seq = 1
+            var tick = 0
+            val rng = Random(123)
+
+            while (isActive) {
+                if (_transportState.value !is TransportState.Connected) {
+                    if (_activeMode.value == MeterMode.SCOPE && _isRunning.value) {
+                        phase += 0.14
+                        seq += 1
+                        val cur = _waveFrame.value
+                        val next = createDemoFrame(phase, seq).let { demo ->
+                            demo.copy(
+                                ch1 = demo.ch1.copy(valid = cur.ch1.valid, vdiv = cur.ch1.vdiv.takeIf { it > 0 } ?: 1.0),
+                                ch2 = demo.ch2.copy(valid = cur.ch2.valid, vdiv = cur.ch2.vdiv.takeIf { it > 0 } ?: 1.0)
+                            )
+                        }
+                        _waveFrame.value = next
+                        delay(33L) // ~30 fps live demo waveform
+                    } else if (_activeMode.value == MeterMode.DMM) {
+                        tick += 1
+                        updateDemoDmmSample(tick, rng)
+                        delay(250L) // 4 Hz matching real SYST:DMM:RES? rate
+                    } else {
+                        delay(150L)
+                    }
+                } else {
+                    delay(250L)
+                }
+            }
+        }
+    }
+
+    private fun updateDemoDmmSample(tick: Int, rng: Random) {
+        val fn = _dmmFunction.value
+        val wave = sin(tick * 0.25)
+        val jitter = (rng.nextDouble() - 0.5) * 0.015
+
+        val (raw, unitStr, fmt) = when (fn) {
+            "DC V" -> Triple(12.48 + wave * 0.06 + jitter, "V DC", "%.3f")
+            "AC V" -> Triple(230.2 + wave * 0.8 + jitter * 10.0, "V AC", "%.2f")
+            "DC mV" -> Triple(48.5 + wave * 1.4 + jitter * 20.0, "mV DC", "%.2f")
+            "AC mV" -> Triple(15.2 + wave * 0.9 + jitter * 10.0, "mV AC", "%.2f")
+            "Ω" -> Triple(470.4 + wave * 0.6 + jitter * 5.0, "Ω", "%.2f")
+            "Cont" -> Triple(0.35 + (rng.nextDouble() - 0.5) * 0.04, "Ω", "%.2f")
+            "Diode" -> Triple(0.612 + wave * 0.004 + jitter * 0.1, "V", "%.3f")
+            "Cap" -> Triple(100.4 + wave * 0.3 + jitter * 2.0, "nF", "%.2f")
+            "Hz" -> Triple(1000.0 + wave * 0.4 + jitter * 3.0, "Hz", "%.2f")
+            "Temp" -> Triple(24.6 + wave * 0.3 + jitter, "°C", "%.1f")
+            else -> Triple(0.0, "", "%.3f")
+        }
+
+        lastRawDmmSample = raw
+        val displayVal = if (dmmRel) raw - dmmRelZero else raw
+
+        if (!dmmHold) {
+            _dmmPrimary.value = fmt.format(displayVal)
+            _dmmUnit.value = unitStr
+
+            val updatedTrend = (_dmmTrend.value + displayVal.toFloat()).takeLast(120)
+            _dmmTrend.value = updatedTrend
+
+            val tMin = updatedTrend.minOrNull() ?: displayVal.toFloat()
+            val tMax = updatedTrend.maxOrNull() ?: displayVal.toFloat()
+            val tAvg = updatedTrend.average().toFloat()
+            _dmmSecondary.value = "MIN ${fmt.format(tMin)}   MAX ${fmt.format(tMax)}   AVG ${fmt.format(tAvg)}"
+        }
+    }
+
+    fun selectDmmFunction(fn: String) {
+        _dmmFunction.value = fn
+        _dmmTrend.value = emptyList()
+        dmmRel = false
+        val scpiConf = when (fn) {
+            "DC V" -> "CONF:VOLT:DC"
+            "AC V" -> "CONF:VOLT:AC"
+            "DC mV" -> "CONF:VOLT:DC 0.4"
+            "AC mV" -> "CONF:VOLT:AC 0.4"
+            "Ω" -> "CONF:RES"
+            "Cont" -> "CONF:CONT"
+            "Diode" -> "CONF:DIOD"
+            "Cap" -> "CONF:CAP"
+            "Hz" -> "CONF:FREQ"
+            "Temp" -> "CONF:TEMP"
+            else -> null
+        }
+        scpiConf?.let { sendCommand(it) }
+    }
+
+    fun setDmmHold(on: Boolean) {
+        dmmHold = on
+        sendCommand("SYST:DMM:HOLD ${if (on) 1 else 0}")
+    }
+
+    fun setDmmRel(on: Boolean) {
+        dmmRel = on
+        if (on) dmmRelZero = lastRawDmmSample
+        sendCommand("SYST:DMM:REL ${if (on) 1 else 0}")
+    }
+
+    fun setDmmAuto(on: Boolean) {
+        sendCommand("AUTO ${if (on) 1 else 0}")
+    }
 
     fun refreshUsbDevices() {
         _usbDevices.value = usbTransport.discoverZoyiDevices()
@@ -264,11 +400,15 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         disconnect()
     }
 
-    private fun createDemoFrame(): WaveFrame {
+    private fun createDemoFrame(phase: Double, seq: Int): WaveFrame {
         val n = 200
-        val ch1 = FloatArray(n) { i -> (1.5 * sin(2.0 * PI * 3.0 * i / n)).toFloat() }
-        val ch2 = FloatArray(n) { i -> if ((i / 25) % 2 == 0) 0.8f else -0.8f }
+        val ch1 = FloatArray(n) { i -> (1.5 * sin(2.0 * PI * 3.0 * i / n + phase)).toFloat() }
+        val ch2 = FloatArray(n) { i ->
+            val p = ((i.toDouble() / n) * 3.0 + phase / (2.0 * PI)) % 1.0
+            if (p < 0.5) 0.8f else -0.8f
+        }
         return WaveFrame(
+            seq = seq,
             ch1 = ChannelFrame(valid = true, v = ch1, vdiv = 1.0, offs = 0.0, count = n),
             ch2 = ChannelFrame(valid = true, v = ch2, vdiv = 1.0, offs = -1.5, count = n)
         )

@@ -57,6 +57,10 @@ private fun ZoyiMainScreen(
     val bleDevices by vm.bleDevices.collectAsState()
     val bleScanning by vm.bleScanning.collectAsState()
     val consoleLines by vm.consoleLines.collectAsState()
+    val dmmPrimary by vm.dmmPrimary.collectAsState()
+    val dmmUnit by vm.dmmUnit.collectAsState()
+    val dmmSecondary by vm.dmmSecondary.collectAsState()
+    val dmmTrend by vm.dmmTrend.collectAsState()
 
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
@@ -100,7 +104,17 @@ private fun ZoyiMainScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            MeterMode.DMM -> DmmScreen(modifier = Modifier.weight(1f))
+            MeterMode.DMM -> DmmScreen(
+                primaryValue = dmmPrimary,
+                unit = dmmUnit,
+                secondaryText = dmmSecondary,
+                trendSamples = dmmTrend,
+                onSelectFunction = vm::selectDmmFunction,
+                onToggleHold = vm::setDmmHold,
+                onToggleRel = vm::setDmmRel,
+                onToggleAuto = vm::setDmmAuto,
+                modifier = Modifier.weight(1f)
+            )
 
             MeterMode.GENERATOR -> GenScreen(
                 onOutputToggle = { on -> vm.sendCommand("OUTP ${if (on) 1 else 0}") },
