@@ -365,7 +365,8 @@ private fun ZoyiMainScreen(
                 MeterMode.GENERATOR -> GenScreen(
                     onOutputToggle = { on -> vm.sendCommand("OUTP ${if (on) 1 else 0}") },
                     onShapeSelected = { shape -> vm.sendCommand("SOUR:FUNC $shape") },
-                    onFrequencyChange = { freq -> vm.sendCommand("SOUR:FREQ $freq") },
+                    onFrequencyChange = { freq -> vm.sendCommand("SOUR:FREQ $freq", coalesceKey = "GEN_FREQ") },
+                    onDutyChange = { d -> vm.sendCommand("SOUR:PULS:DCYC ${"%.1f".format(java.util.Locale.US, d)}", coalesceKey = "GEN_DCYC") },
                     modifier = Modifier.weight(1f)
                 )
             }

@@ -56,7 +56,7 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
     - `MeasurementBar` z dwuliniowymi kafelkami telemetrycznymi (przełącznik `CH1`/`CH2`, `Freq`, `T`, `Vpp`, `RMS`, `Avg`, `Max`, `Min`, `Duty`, `Pts`, `Seq`).
     - Kontrastowy `ControlDock` (`DockToggleRow`, `DockChip`, `DockActionBtn`) dla `CH1`, `CH2`, `TIME`, `TRIG`, `BUS`.
   - `ui/dmm/DmmScreen.kt` – bezprzewijaniowy (zero-scroll) panel multimetru w stylu bench-meter: w **Landscape** podział 2-kolumnowy (po lewej wyświetlacz + analogowy bargraf + wykres trendu, po prawej kompaktowa matryca 2×4 funkcji i dock `AUTO`/`HOLD`/`REL`/`REC`/`EXP`), w **Portrait** pionowy układ z matrycą 4×2 oraz inline przełącznikami **`DC/AC` + `V/mV` / `A/mA`** w nagłówku karty.
-  - `ui/gen/GenScreen.kt` – generator z podglądem sygnału na żywo (`GenWaveformPreview`), kafelkami z mini-przebiegami, presetami częstotliwości (`100 Hz`..`1 MHz`), `Duty` i `OUTPUT ON/OFF`.
+  - `ui/gen/GenScreen.kt` – bezprzewijaniowy (zero-scroll) panel generatora w stylu bench: w **Landscape** układ 2-kolumnowy (po lewej podgląd fali z wypełnieniem + sterowanie częstotliwością `÷10 / − / [edycja] / + / ×10`, presety i suwak `Duty` podpięty pod `SOUR:PULS:DCYC`; po prawej przycisk `OUTPUT ON/OFF` + matryca 2×4 kształtów i szybki `1 kHz CAL`), w **Portrait** pionowy układ z matrycą 4×2 i modalnym oknem wpisywania częstotliwości (`Hz / kHz / MHz`).
   - `ui/WaveCanvas.kt` – siatka 10×8 (adaptuje się do motywów Dark/Light), CH1/CH2, Peak min/max, interpolacja Lanczosa, zoom/pan z `clipRect`.
   - `ui/ConnectionSheet.kt` – dialog AMOLED przystosowany do Landscape, z 1-klikowymi kartami Wi-Fi (Tryb AP `192.168.4.1` / STA `openosc.local`), USB OTG, skanerem BLE i przyciskiem pomocy **`?`**.
   - `MainActivity.kt` – `enableEdgeToEdge()` (dynamiczne style paska dla Dark/Light), `safeDrawingPadding()`, runtime launcher uprawnień BLE (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`) oraz `POST_NOTIFICATIONS`.
@@ -85,7 +85,7 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
    - *(Do zrobienia)*: Dodać pełny pipelining (depth=8 dla pump lane), automatyczne sprawdzanie `SYST:ERR?` po komendach `set` oraz mechanizm **resync** (`*ESE <tok>` + `*ESE?`) z `../zoyi_gui-main/core/scpiclient.cpp`.
 3. **Nowe autorskie UI i funkcje zaawansowane (zaimplementowane):**
    - **Minimalistyczny `TopInstrumentBar.kt` + `InstrumentMenuDialog.kt` (Hub Narzędzi):** górny pasek zredukowany do 4 elementów (`Połącz/Status`, `Scope | DMM | Gen`, `RUN/STOP`, `☰ Hub`), a narzędzia (`FFT/Bode`, `LCD`, `Eksport`, `Kalibracja`, `Firmware`, `Konsola >_`, `Motyw`, `DEMO`, `Auto/Single`) przeniesione do przejrzystej dwukolumnowej siatki kart.
-   - **Odświeżone palety `Theme.kt` (Obsidian Lab / Daylight Bench)** i odchudzona nakładka na wykresie `WaveCanvas` (wyświetla tylko aktywne tagi trybów).
+   - **Odświeżone palety `Theme.kt` (Obsidian Lab / Daylight Bench)**, odchudzona nakładka na wykresie `WaveCanvas` (wyświetla tylko aktywne tagi trybów) oraz nowa wektorowa ikona aplikacji **Lab Hardware** (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`).
    - **Kursory A/B** (`Δt`, `1/Δt`, `ΔV`), tryb **XY**, **Persistence**, **przeciąganie znaczników GND** na lewej krawędzi oraz **nakładka `BUS`** w `WaveCanvas.kt` i `ScopeScreen.kt`.
    - **`AnalysisScreen`** (`ui/analysis/AnalysisScreen.kt` — FFT `WAV:SPEC?` oraz Bode `BODE:STAT?` / `BODE:DATA?`).
    - **`CalWizardScreen`** (`ui/cal/CalWizardScreen.kt` — kreator kalibracji `SYST:CAL:*`).

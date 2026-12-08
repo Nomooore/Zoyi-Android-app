@@ -4,19 +4,32 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Secondary CH2 cyan square wave in background -->
+    <!-- Recessed dark-glass oscilloscope screen window -->
     <path
-        android:pathData="M24,62 L34,62 L34,46 L48,46 L48,62 L62,62 L62,46 L76,46 L76,62 L84,62"
-        android:strokeColor="#4FC3F7"
-        android:strokeAlpha="0.55"
-        android:strokeWidth="3"
+        android:fillColor="#070A0F"
+        android:strokeColor="#303B4E"
+        android:strokeWidth="1.8"
+        android:pathData="M31,28 H77 A7,7 0 0 1 84,35 V57 A7,7 0 0 1 77,64 H31 A7,7 0 0 1 24,57 V35 A7,7 0 0 1 31,28 Z" />
+    <!-- Subtle inner graticule crosshairs -->
+    <path
+        android:pathData="M26,46 L82,46 M54,30 L54,62"
+        android:strokeColor="#1E2838"
+        android:strokeWidth="0.9" />
+    <!-- Vivid amber-orange precision oscilloscope trace -->
+    <path
+        android:pathData="M29,48 C35,31 43,31 49,48 C55,63 63,63 69,48 C72,41 75,39 78,44"
+        android:strokeColor="#FF9100"
+        android:strokeWidth="3.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
-    <!-- Primary CH1 amber/gold sine wave -->
+    <!-- Tactile hardware buttons below screen: CH1 yellow, CH2 cyan, RUN emerald pill -->
     <path
-        android:pathData="M22,54 C28,32 36,32 42,54 C48,76 56,76 62,54 C68,32 76,32 84,54"
-        android:strokeColor="#FFD54F"
-        android:strokeWidth="4.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:fillColor="#FFCA28"
+        android:pathData="M33,70.8 A4.2,4.2 0 1 1 32.99,70.8 Z" />
+    <path
+        android:fillColor="#26C6DA"
+        android:pathData="M46,70.8 A4.2,4.2 0 1 1 45.99,70.8 Z" />
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M60,71 H78 A4,4 0 0 1 82,75 A4,4 0 0 1 78,79 H60 A4,4 0 0 1 56,75 A4,4 0 0 1 60,71 Z" />
 </vector>

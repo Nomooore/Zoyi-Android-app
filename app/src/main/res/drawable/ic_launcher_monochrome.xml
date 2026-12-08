@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome outline of screen bezel -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:pathData="M31,28 H77 A7,7 0 0 1 84,35 V57 A7,7 0 0 1 77,64 H31 A7,7 0 0 1 24,57 V35 A7,7 0 0 1 31,28 Z" />
+    <!-- Waveform trace -->
+    <path
+        android:pathData="M29,48 C35,31 43,31 49,48 C55,63 63,63 69,48 C72,41 75,39 78,44"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Tactile hardware buttons -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,70.8 A4.2,4.2 0 1 1 32.99,70.8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,70.8 A4.2,4.2 0 1 1 45.99,70.8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M60,71 H78 A4,4 0 0 1 82,75 A4,4 0 0 1 78,79 H60 A4,4 0 0 1 56,75 A4,4 0 0 1 60,71 Z" />
+</vector>
