@@ -111,17 +111,48 @@ class ScpiClient(
     }
 
     suspend fun queryText(cmd: String, timeoutMs: Long = 2000L, quiet: Boolean = false, ahead: Boolean = true): String {
-        val reply = withTimeout(timeoutMs) {
-            submit(cmd, wantsReply = true, isRaw = false, quiet = quiet, ahead = ahead)
-        }
+        val reply = submitWithTimeout(cmd, wantsReply = true, isRaw = false, quiet = quiet, timeoutMs = timeoutMs, ahead = ahead)
         return (reply as ScpiReply.Text).value
     }
 
     suspend fun queryRaw(cmd: String, timeoutMs: Long = 5000L, quiet: Boolean = true, ahead: Boolean = false): ByteArray {
-        val reply = withTimeout(timeoutMs) {
-            submit(cmd, wantsReply = true, isRaw = true, quiet = quiet, ahead = ahead)
-        }
+        val reply = submitWithTimeout(cmd, wantsReply = true, isRaw = true, quiet = quiet, timeoutMs = timeoutMs, ahead = ahead)
         return (reply as ScpiReply.Raw).bytes
+    }
+
+    private suspend fun submitWithTimeout(
+        cmd: String,
+        wantsReply: Boolean,
+        isRaw: Boolean,
+        quiet: Boolean,
+        timeoutMs: Long,
+        ahead: Boolean
+    ): ScpiReply {
+        val task = Task(cmd, wantsReply, isRaw, quiet, coalesceKey = null, ahead = ahead)
+        queueMutex.withLock {
+            val targetQ = if (ahead) uiQueue else pumpQueue
+            targetQ.addLast(task)
+        }
+        drainNext()
+        return try {
+            withTimeout(timeoutMs) {
+                task.result.await()
+            }
+        } catch (e: Throwable) {
+            queueMutex.withLock {
+                uiQueue.remove(task)
+                pumpQueue.remove(task)
+                if (activeTask === task) {
+                    activeTask = null
+                    pumpRunning = false
+                    rxBuffer.reset()
+                    if (!task.quiet) _traffic.tryEmit("! timeout: ${task.cmd}")
+                }
+            }
+            task.result.cancel()
+            drainNext()
+            throw e
+        }
     }
 
     suspend fun submit(
@@ -226,18 +257,37 @@ class ScpiClient(
      * Returns Pair(payload, totalBytesConsumed) or null if incomplete.
      */
     private fun tryParseDefiniteBlock(data: ByteArray): Pair<ByteArray, Int>? {
-        val hashIdx = data.indexOf('#'.code.toByte())
-        if (hashIdx < 0 || hashIdx + 2 >= data.size) return null
-        val dChar = data[hashIdx + 1].toInt().toChar()
-        if (!dChar.isDigit() || dChar == '0') return null
-        val digits = dChar - '0'
-        val headerEnd = hashIdx + 2 + digits
-        if (headerEnd > data.size) return null
-        val lenStr = String(data, hashIdx + 2, digits, Charsets.US_ASCII)
-        val payloadLen = lenStr.toIntOrNull() ?: return null
-        val totalEnd = headerEnd + payloadLen
-        if (totalEnd > data.size) return null
-        val consumed = if (totalEnd < data.size && data[totalEnd] == '\n'.code.toByte()) totalEnd + 1 else totalEnd
-        return data.copyOfRange(headerEnd, totalEnd) to consumed
+        var searchFrom = 0
+        while (searchFrom < data.size) {
+            var hashIdx = -1
+            for (i in searchFrom until data.size) {
+                if (data[i] == '#'.code.toByte()) {
+                    hashIdx = i
+                    break
+                }
+            }
+            if (hashIdx < 0 || hashIdx + 2 >= data.size) return null
+
+            val dChar = data[hashIdx + 1].toInt().toChar()
+            if (dChar !in '1'..'9') {
+                searchFrom = hashIdx + 1
+                continue
+            }
+            val digits = dChar - '0'
+            val headerEnd = hashIdx + 2 + digits
+            if (headerEnd > data.size) return null
+
+            val lenStr = String(data, hashIdx + 2, digits, Charsets.US_ASCII)
+            val payloadLen = if (lenStr.all { it.isDigit() }) lenStr.toIntOrNull() else null
+            if (payloadLen == null || payloadLen <= 0 || payloadLen > 4_000_000) {
+                searchFrom = hashIdx + 1
+                continue
+            }
+            val totalEnd = headerEnd + payloadLen
+            if (totalEnd > data.size) return null
+            val consumed = if (totalEnd < data.size && data[totalEnd] == '\n'.code.toByte()) totalEnd + 1 else totalEnd
+            return data.copyOfRange(headerEnd, totalEnd) to consumed
+        }
+        return null
     }
 }

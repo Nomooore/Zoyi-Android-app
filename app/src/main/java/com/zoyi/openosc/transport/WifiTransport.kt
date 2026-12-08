@@ -52,6 +52,7 @@ class WifiTransport(
 
     override val isWireless: Boolean = true
 
+    private var wsClient: OkHttpClient? = null
     private var webSocket: WebSocket? = null
     private var tcpSocket: Socket? = null
     private var tcpOut: OutputStream? = null
@@ -89,6 +90,7 @@ class WifiTransport(
             .pingInterval(5, TimeUnit.SECONDS)
             .socketFactory(factory)
             .build()
+        wsClient = client
 
         val request = Request.Builder().url(target.url).build()
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
@@ -104,12 +106,18 @@ class WifiTransport(
                 _incoming.tryEmit(bytes.toByteArray())
             }
 
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(1000, null)
+            override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                ws.close(1000, null)
+                if (this@WifiTransport.webSocket === ws) {
+                    this@WifiTransport.webSocket = null
+                }
                 _state.value = TransportState.Disconnected
             }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                if (this@WifiTransport.webSocket === ws) {
+                    this@WifiTransport.webSocket = null
+                }
                 _state.value = TransportState.Failed(t.message ?: "WebSocket failure")
             }
         })
@@ -170,6 +178,11 @@ class WifiTransport(
     override suspend fun disconnect() {
         webSocket?.close(1000, "Disconnect")
         webSocket = null
+        wsClient?.let { client ->
+            runCatching { client.dispatcher.executorService.shutdown() }
+            runCatching { client.connectionPool.evictAll() }
+        }
+        wsClient = null
         tcpReadJob?.cancel()
         tcpReadJob = null
         withContext(Dispatchers.IO) {

@@ -48,6 +48,7 @@ fun WaveCanvas(
     frame: WaveFrame,
     useLanczos: Boolean = true,
     triggerLevelVolts: Double? = null,
+    triggerSource: Int = 1,
     hZoom: Float = 1f,
     hPan: Float = 0.5f,
     xyMode: Boolean = false,
@@ -139,9 +140,10 @@ fun WaveCanvas(
                     drawChannel(frame.ch2, ch2Color, w, h, useLanczos, hZoom, hPan, 2.5f)
                 }
 
-                // Trigger level line
-                if (triggerLevelVolts != null && frame.ch1.valid && frame.ch1.vdiv > 0.0) {
-                    val divs = (triggerLevelVolts + frame.ch1.offs) / frame.ch1.vdiv
+                // Trigger level line (uses active trigger source CH1 or CH2)
+                val trigCh = if (triggerSource == 2 && frame.ch2.valid) frame.ch2 else frame.ch1
+                if (triggerLevelVolts != null && trigCh.valid && trigCh.vdiv > 0.0) {
+                    val divs = (triggerLevelVolts + trigCh.offs) / trigCh.vdiv
                     val y = (h / 2f) - (divs.toFloat() * (h / 8f))
                     if (y in 0f..h) {
                         drawLine(

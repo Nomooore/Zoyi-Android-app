@@ -95,7 +95,7 @@ object DecodeCsvParser {
     }
 
     fun parseTimeSeconds(timeStr: String): Double? {
-        val s = timeStr.trim()
+        val s = timeStr.trim().replace(',', '.')
         if (s.isEmpty()) return null
         return when {
             s.endsWith("ns", ignoreCase = true) -> s.dropLast(2).trim().toDoubleOrNull()?.times(1e-9)

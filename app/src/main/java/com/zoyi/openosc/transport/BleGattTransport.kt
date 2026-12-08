@@ -101,6 +101,7 @@ class BleGattTransport(
         val bleTarget = target as? TransportTarget.Ble
             ?: throw IllegalArgumentException("BleGattTransport requires TransportTarget.Ble")
 
+        disconnect()
         _state.value = TransportState.Connecting(bleTarget)
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         val adapter: BluetoothAdapter? = btManager.adapter
@@ -116,7 +117,11 @@ class BleGattTransport(
                     gatt.requestMtu(247)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     writeCompletion?.complete(false)
-                    _state.value = TransportState.Disconnected
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        _state.value = TransportState.Failed("Rozłączono BLE (status=$status)")
+                    } else {
+                        _state.value = TransportState.Disconnected
+                    }
                 }
             }
 
@@ -128,6 +133,10 @@ class BleGattTransport(
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    _state.value = TransportState.Failed("BLE discoverServices failed (status=$status)")
+                    return
+                }
                 val service = gatt.getService(SERVICE_UUID)
                 rxChar = service?.getCharacteristic(RX_CHAR_UUID)
                 val txChar = service?.getCharacteristic(TX_CHAR_UUID)
@@ -138,16 +147,35 @@ class BleGattTransport(
                 gatt.setCharacteristicNotification(txChar, true)
                 val cccd = txChar.getDescriptor(CCCD_UUID)
                 if (cccd != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                            android.bluetooth.BluetoothStatusCodes.SUCCESS
                     } else {
                         @Suppress("DEPRECATION")
                         cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                         @Suppress("DEPRECATION")
                         gatt.writeDescriptor(cccd)
                     }
+                    if (!started) {
+                        _state.value = TransportState.Connected(bleTarget)
+                    }
+                } else {
+                    _state.value = TransportState.Connected(bleTarget)
                 }
-                _state.value = TransportState.Connected(bleTarget)
+            }
+
+            override fun onDescriptorWrite(
+                gatt: BluetoothGatt,
+                descriptor: BluetoothGattDescriptor,
+                status: Int
+            ) {
+                if (descriptor.uuid == CCCD_UUID) {
+                    if (status == BluetoothGatt.GATT_SUCCESS) {
+                        _state.value = TransportState.Connected(bleTarget)
+                    } else {
+                        _state.value = TransportState.Failed("BLE CCCD write failed (status=$status)")
+                    }
+                }
             }
 
             override fun onCharacteristicWrite(

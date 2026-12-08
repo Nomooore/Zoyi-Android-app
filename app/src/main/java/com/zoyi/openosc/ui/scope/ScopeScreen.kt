@@ -325,7 +325,8 @@ private fun ScopePlotColumn(
     val curStepped by rememberUpdatedState(steppedZoom)
     val curTrigLevel by rememberUpdatedState(deviceState.trig.level)
     val curFrame by rememberUpdatedState(frame)
-    val curVdiv by rememberUpdatedState(frame.ch1.vdiv.takeIf { it > 0.0 } ?: 1.0)
+    val trigCh = if (deviceState.trig.source == 2 && frame.ch2.valid) frame.ch2 else frame.ch1
+    val curVdiv by rememberUpdatedState(trigCh.vdiv.takeIf { it > 0.0 } ?: 1.0)
     val curCursorMode by rememberUpdatedState(cursorMode)
     val curAx by rememberUpdatedState(cursorAx)
     val curBx by rememberUpdatedState(cursorBx)
@@ -342,8 +343,8 @@ private fun ScopePlotColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(12.dp))
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = { onResetZoom() }
@@ -450,6 +451,7 @@ private fun ScopePlotColumn(
                 frame = frame,
                 useLanczos = useLanczos,
                 triggerLevelVolts = deviceState.trig.level,
+                triggerSource = deviceState.trig.source,
                 hZoom = hZoom,
                 hPan = hPan,
                 xyMode = xyMode,
@@ -463,12 +465,12 @@ private fun ScopePlotColumn(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Single non-overlapping top overlay row
+            // Clean, minimal top overlay row (channel badges + active mode tags only)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopStart)
-                    .padding(6.dp),
+                    .padding(7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -494,24 +496,15 @@ private fun ScopePlotColumn(
                         enabled = frame.ch2.valid,
                         color = ZoyiColors.Ch2Cyan
                     )
-                    OverlayMiniChip(
-                        label = if (xyMode) "XY" else "Y-T",
-                        active = xyMode,
-                        color = ZoyiColors.Ch2Cyan,
-                        onClick = onToggleXyMode
-                    )
-                    OverlayMiniChip(
-                        label = "PERS",
-                        active = persistenceEnabled,
-                        color = ZoyiColors.AccentBlue,
-                        onClick = onTogglePersistence
-                    )
-                    OverlayMiniChip(
-                        label = if (cursorMode == CursorMode.OFF) "A/B" else "A/B:${cursorMode.label}",
-                        active = cursorMode != CursorMode.OFF,
-                        color = ZoyiColors.RunGreen,
-                        onClick = onCycleCursorMode
-                    )
+                    if (xyMode) {
+                        OverlayMiniChip(label = "XY", active = true, color = ZoyiColors.Ch2Cyan, onClick = onToggleXyMode)
+                    }
+                    if (persistenceEnabled) {
+                        OverlayMiniChip(label = "PERS", active = true, color = ZoyiColors.AccentBlue, onClick = onTogglePersistence)
+                    }
+                    if (cursorMode != CursorMode.OFF) {
+                        OverlayMiniChip(label = "A/B:${cursorMode.label}", active = true, color = ZoyiColors.RunGreen, onClick = onCycleCursorMode)
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1035,7 +1028,7 @@ private fun ControlDock(
                     ) {
                         Text("Podstawa czasu", color = ZoyiColors.TextMuted, fontSize = 11.sp)
                         Text(
-                            text = if (frame.scal > 0) "%.3e s".format(frame.scal) else "1.00 ms/div",
+                            text = if (frame.scal > 0) formatSi(frame.scal, "s/div") else "1.00 ms/div",
                             color = ZoyiColors.AccentBlue,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,

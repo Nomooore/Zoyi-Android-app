@@ -3,7 +3,6 @@ package com.zoyi.openosc.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -27,30 +25,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zoyi.openosc.model.MeterMode
 import com.zoyi.openosc.transport.TransportState
+import com.zoyi.openosc.transport.TransportTarget
 import com.zoyi.openosc.ui.theme.ZoyiColors
 
+/**
+ * Clean, decluttered top instrument bar.
+ * Displays only essential live controls:
+ * [Status/Connect]   [Scope | DMM | Gen]   [RUN/STOP]  [Menu ☰]
+ * Secondary tools live cleanly inside InstrumentMenuDialog.
+ */
 @Composable
 fun TopInstrumentBar(
     transportState: TransportState,
     activeMode: MeterMode,
-    activeSubScreen: String?, // null, "ANALYSIS", "CAL"
+    activeSubScreen: String?,
     isRunning: Boolean,
     demoEnabled: Boolean,
     firmwareUpdateAvailable: Boolean,
-    isDarkTheme: Boolean,
     onModeChange: (MeterMode) -> Unit,
     onToggleRunStop: () -> Unit,
-    onSingle: () -> Unit,
-    onAuto: () -> Unit,
-    onToggleDemo: () -> Unit,
     onConnectionClick: () -> Unit,
-    onExportClick: () -> Unit,
-    onLcdShotClick: () -> Unit,
-    onAnalysisClick: () -> Unit,
-    onCalClick: () -> Unit,
-    onFirmwareClick: () -> Unit,
-    onToggleTheme: () -> Unit,
-    onConsoleClick: () -> Unit,
+    onMenuClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -58,177 +53,150 @@ fun TopInstrumentBar(
             .fillMaxWidth()
             .background(ZoyiColors.SurfaceDark)
             .border(width = 0.5.dp, color = ZoyiColors.BorderSubtle)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Connection status pill
+        // 1. Connection status capsule
         val (dotColor, connText) = when (transportState) {
-            is TransportState.Connected -> ZoyiColors.RunGreen to transportState.target.label
+            is TransportState.Connected -> ZoyiColors.RunGreen to when (transportState.target) {
+                is TransportTarget.Usb -> "USB"
+                is TransportTarget.Ble -> "BLE"
+                is TransportTarget.WebSocket, is TransportTarget.Tcp -> "Wi-Fi"
+            }
             is TransportState.Connecting -> ZoyiColors.Ch1Yellow to "Łączenie"
             is TransportState.Failed -> ZoyiColors.StopRed to "Błąd"
-            is TransportState.Disconnected -> ZoyiColors.TextMuted to "Połącz"
+            is TransportState.Disconnected -> {
+                if (demoEnabled) ZoyiColors.Ch1Yellow to "DEMO" else ZoyiColors.TextMuted to "Połącz"
+            }
         }
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(ZoyiColors.SurfaceElevated)
-                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(14.dp))
+                .border(
+                    width = 1.dp,
+                    color = if (transportState is TransportState.Connected) ZoyiColors.RunGreen.copy(alpha = 0.55f) else ZoyiColors.BorderSubtle,
+                    shape = RoundedCornerShape(18.dp)
+                )
                 .clickable(onClick = onConnectionClick)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(7.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(dotColor)
             )
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = connText,
                 color = ZoyiColors.TextPrimary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Mode switcher (SCOP / DMM / GEN)
+        // 2. Center segmented mode switcher (Scope | DMM | Gen)
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(ZoyiColors.AmoledBg)
-                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(8.dp))
-                .padding(2.dp),
+                .border(1.dp, ZoyiColors.BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            MeterMode.entries.forEach { mode ->
-                val selected = mode == activeMode
+            val modeLabels = listOf(
+                MeterMode.SCOPE to "Scope",
+                MeterMode.DMM to "DMM",
+                MeterMode.GENERATOR to "Gen"
+            )
+            modeLabels.forEach { (mode, label) ->
+                val selected = activeSubScreen == null && mode == activeMode
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (selected) ZoyiColors.AccentBlue.copy(alpha = 0.22f) else Color.Transparent)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (selected) ZoyiColors.AccentBlue else Color.Transparent)
                         .clickable { onModeChange(mode) }
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = mode.scpiName,
-                        color = if (selected) ZoyiColors.AccentBlue else ZoyiColors.TextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        text = label,
+                        color = if (selected) Color.White else ZoyiColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
                 }
             }
         }
 
-        // Quick Scope actions when in SCOPE mode
-        if (activeMode == MeterMode.SCOPE) {
-            ActionPill(
-                label = if (isRunning) "RUN" else "STOP",
-                color = if (isRunning) ZoyiColors.RunGreen else ZoyiColors.StopRed,
-                filled = true,
-                onClick = onToggleRunStop
-            )
-            ActionPill(
-                label = "SING",
-                color = ZoyiColors.Ch1Yellow,
-                filled = false,
-                onClick = onSingle
-            )
-            ActionPill(
-                label = "AUTO",
-                color = ZoyiColors.Ch2Cyan,
-                filled = false,
-                onClick = onAuto
-            )
+        // 3. Right contextual action (RUN/STOP in Scope) + Hub Menu button
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (activeSubScreen == null && activeMode == MeterMode.SCOPE) {
+                val runColor = if (isRunning) ZoyiColors.RunGreen else ZoyiColors.StopRed
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(runColor.copy(alpha = 0.2f))
+                        .border(1.dp, runColor.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onToggleRunStop)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isRunning) "RUN" else "STOP",
+                        color = runColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Tools Hub button with optional FW update badge dot
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (activeSubScreen != null) ZoyiColors.AccentBlue.copy(alpha = 0.2f)
+                        else ZoyiColors.SurfaceElevated
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (activeSubScreen != null) ZoyiColors.AccentBlue else ZoyiColors.BorderSubtle,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .clickable(onClick = onMenuClick)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (activeSubScreen != null) activeSubScreen.take(3) else "☰",
+                        color = if (activeSubScreen != null) ZoyiColors.AccentBlue else ZoyiColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (firmwareUpdateAvailable) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(ZoyiColors.RunGreen)
+                        )
+                    }
+                }
+            }
         }
-
-        if (transportState !is TransportState.Connected) {
-            ActionPill(
-                label = "DEMO",
-                color = if (demoEnabled) ZoyiColors.Ch1Yellow else ZoyiColors.TextMuted,
-                filled = demoEnabled,
-                onClick = onToggleDemo
-            )
-        }
-
-        ActionPill(
-            label = "FFT",
-            color = ZoyiColors.Ch2Cyan,
-            filled = activeSubScreen == "ANALYSIS",
-            onClick = onAnalysisClick
-        )
-
-        ActionPill(
-            label = "CAL",
-            color = ZoyiColors.TriggerCoral,
-            filled = activeSubScreen == "CAL",
-            onClick = onCalClick
-        )
-
-        ActionPill(
-            label = "LCD",
-            color = ZoyiColors.RunGreen,
-            filled = false,
-            onClick = onLcdShotClick
-        )
-
-        ActionPill(
-            label = "SAVE",
-            color = ZoyiColors.AccentBlue,
-            filled = false,
-            onClick = onExportClick
-        )
-
-        ActionPill(
-            label = if (firmwareUpdateAvailable) "↑ FW" else "FW",
-            color = if (firmwareUpdateAvailable) ZoyiColors.RunGreen else ZoyiColors.TextMuted,
-            filled = firmwareUpdateAvailable,
-            onClick = onFirmwareClick
-        )
-
-        ActionPill(
-            label = if (isDarkTheme) "☀" else "🌙",
-            color = ZoyiColors.Ch1Yellow,
-            filled = false,
-            onClick = onToggleTheme
-        )
-
-        ActionPill(
-            label = ">_",
-            color = ZoyiColors.TextMuted,
-            filled = false,
-            onClick = onConsoleClick
-        )
-    }
-}
-
-@Composable
-private fun ActionPill(
-    label: String,
-    color: Color,
-    filled: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (filled) color.copy(alpha = 0.22f) else ZoyiColors.SurfaceElevated)
-            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = color,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
     }
 }

@@ -33,33 +33,33 @@ data class ZoyiPalette(
 )
 
 val DarkZoyiPalette = ZoyiPalette(
-    amoledBg = Color(0xFF05070A),
-    surfaceDark = Color(0xFF0D1117),
-    surfaceElevated = Color(0xFF161B22),
-    borderSubtle = Color(0xFF262C36),
-    ch1Yellow = Color(0xFFFFD54F),
-    ch2Cyan = Color(0xFF4FC3F7),
-    triggerCoral = Color(0xFFFF7043),
-    runGreen = Color(0xFF4CAF50),
-    stopRed = Color(0xFFEF5350),
-    accentBlue = Color(0xFF58A6FF),
-    textPrimary = Color(0xFFF0F6FC),
-    textMuted = Color(0xFF8B949E)
+    amoledBg = Color(0xFF06080D),
+    surfaceDark = Color(0xFF0E121B),
+    surfaceElevated = Color(0xFF171D2A),
+    borderSubtle = Color(0xFF252E3F),
+    ch1Yellow = Color(0xFFFFCA28),
+    ch2Cyan = Color(0xFF26C6DA),
+    triggerCoral = Color(0xFFFF6E4A),
+    runGreen = Color(0xFF00E676),
+    stopRed = Color(0xFFFF5252),
+    accentBlue = Color(0xFF5C8DFF),
+    textPrimary = Color(0xFFF3F6FC),
+    textMuted = Color(0xFF8C97AB)
 )
 
 val LightZoyiPalette = ZoyiPalette(
-    amoledBg = Color(0xFFF1F5F9),
+    amoledBg = Color(0xFFF3F5FA),
     surfaceDark = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFE2E8F0),
-    borderSubtle = Color(0xFFCBD5E1),
-    ch1Yellow = Color(0xFFD97706),
-    ch2Cyan = Color(0xFF0284C7),
-    triggerCoral = Color(0xFFEA580C),
-    runGreen = Color(0xFF16A34A),
-    stopRed = Color(0xFFDC2626),
+    surfaceElevated = Color(0xFFE9EEF7),
+    borderSubtle = Color(0xFFD2DAE8),
+    ch1Yellow = Color(0xFFC67F00),
+    ch2Cyan = Color(0xFF008394),
+    triggerCoral = Color(0xFFD94A26),
+    runGreen = Color(0xFF0B9E56),
+    stopRed = Color(0xFFD93025),
     accentBlue = Color(0xFF2563EB),
     textPrimary = Color(0xFF0F172A),
-    textMuted = Color(0xFF64748B)
+    textMuted = Color(0xFF60708A)
 )
 
 val LocalZoyiPalette = staticCompositionLocalOf { DarkZoyiPalette }

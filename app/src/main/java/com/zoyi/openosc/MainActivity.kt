@@ -44,6 +44,7 @@ import com.zoyi.openosc.ui.cal.CalWizardScreen
 import com.zoyi.openosc.ui.components.DecodeLogDialog
 import com.zoyi.openosc.ui.components.ExportDialog
 import com.zoyi.openosc.ui.components.FirmwareUpdateDialog
+import com.zoyi.openosc.ui.components.InstrumentMenuDialog
 import com.zoyi.openosc.ui.components.MeterScreenshotDialog
 import com.zoyi.openosc.ui.components.ScpiConsoleDialog
 import com.zoyi.openosc.ui.components.TopInstrumentBar
@@ -122,6 +123,7 @@ private fun ZoyiMainScreen(
     val fwUploadState by vm.firmwareUploadState.collectAsState()
 
     var activeSubScreen by remember { mutableStateOf<String?>(null) } // null, "ANALYSIS", "CAL"
+    var showMenuDialog by remember { mutableStateOf(false) }
     var showConnectDialog by remember { mutableStateOf(false) }
     var showConsoleDialog by remember { mutableStateOf(false) }
     var showDecodeDialog by remember { mutableStateOf(false) }
@@ -269,15 +271,11 @@ private fun ZoyiMainScreen(
             isRunning = isRunning,
             demoEnabled = demoEnabled,
             firmwareUpdateAvailable = fwCheckState is FirmwareCheckState.UpdateAvailable,
-            isDarkTheme = isDarkTheme,
             onModeChange = { mode ->
                 activeSubScreen = null
                 vm.setMode(mode)
             },
             onToggleRunStop = vm::toggleRunStop,
-            onSingle = vm::triggerSingle,
-            onAuto = vm::triggerAuto,
-            onToggleDemo = vm::toggleDemoMode,
             onConnectionClick = {
                 if (transportState is TransportState.Connected) {
                     vm.disconnect()
@@ -286,22 +284,7 @@ private fun ZoyiMainScreen(
                     showConnectDialog = true
                 }
             },
-            onExportClick = { showExportDialog = true },
-            onLcdShotClick = {
-                showLcdShotDialog = true
-                if (transportState is TransportState.Connected && meterScreenshotState.pngBytes == null) {
-                    vm.captureMeterScreenshot()
-                }
-            },
-            onAnalysisClick = {
-                activeSubScreen = if (activeSubScreen == "ANALYSIS") null else "ANALYSIS"
-            },
-            onCalClick = {
-                activeSubScreen = if (activeSubScreen == "CAL") null else "CAL"
-            },
-            onFirmwareClick = { showFirmwareDialog = true },
-            onToggleTheme = vm::toggleTheme,
-            onConsoleClick = { showConsoleDialog = true }
+            onMenuClick = { showMenuDialog = true }
         )
 
         when (activeSubScreen) {
@@ -347,9 +330,7 @@ private fun ZoyiMainScreen(
                     onChannelOffsetVolts = vm::setChannelOffsetVolts,
                     onChannelOffsetReset = vm::resetChannelOffset,
                     onScaleStep = vm::stepChannelScale,
-                    onTimeScaleStep = { dir ->
-                        vm.sendCommand("TIM:SCAL ${if (dir > 0) "UP" else "DOWN"}")
-                    },
+                    onTimeScaleStep = vm::stepTimeScale,
                     onToggleRollMode = vm::toggleRollMode,
                     onSweepChange = vm::setTriggerSweep,
                     onTriggerSourceChange = vm::setTriggerSource,
@@ -492,6 +473,38 @@ private fun ZoyiMainScreen(
             onDownloadAndFlash = vm::downloadAndFlashLatestFirmware,
             onPickLocalFile = { openFirmwareLauncher.launch(arrayOf("*/*")) },
             onDismiss = { showFirmwareDialog = false }
+        )
+    }
+
+    if (showMenuDialog) {
+        InstrumentMenuDialog(
+            transportState = transportState,
+            activeMode = activeMode,
+            activeSubScreen = activeSubScreen,
+            caps = caps,
+            demoEnabled = demoEnabled,
+            isDarkTheme = isDarkTheme,
+            firmwareUpdateAvailable = fwCheckState is FirmwareCheckState.UpdateAvailable,
+            onAnalysisClick = {
+                activeSubScreen = if (activeSubScreen == "ANALYSIS") null else "ANALYSIS"
+            },
+            onCalClick = {
+                activeSubScreen = if (activeSubScreen == "CAL") null else "CAL"
+            },
+            onLcdShotClick = {
+                showLcdShotDialog = true
+                if (transportState is TransportState.Connected && meterScreenshotState.pngBytes == null) {
+                    vm.captureMeterScreenshot()
+                }
+            },
+            onExportClick = { showExportDialog = true },
+            onFirmwareClick = { showFirmwareDialog = true },
+            onConsoleClick = { showConsoleDialog = true },
+            onToggleTheme = vm::toggleTheme,
+            onToggleDemo = vm::toggleDemoMode,
+            onSingle = vm::triggerSingle,
+            onAuto = vm::triggerAuto,
+            onDismiss = { showMenuDialog = false }
         )
     }
 }

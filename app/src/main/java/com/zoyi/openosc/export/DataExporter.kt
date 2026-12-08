@@ -168,8 +168,14 @@ object DataExporter {
         return sb.toString().toByteArray(Charsets.UTF_8)
     }
 
+    private fun escapeJson(s: String): String =
+        s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "")
+
+    private fun safeJsonNum(v: Double?): String =
+        if (v != null && v.isFinite()) v.toString() else "null"
+
     fun exportDmmJson(entries: List<DmmLogEntry>): ByteArray {
-        val nums = entries.mapNotNull { it.numericValue }
+        val nums = entries.mapNotNull { it.numericValue?.takeIf { n -> n.isFinite() } }
         val min = nums.minOrNull() ?: 0.0
         val max = nums.maxOrNull() ?: 0.0
         val avg = if (nums.isNotEmpty()) nums.average() else 0.0
@@ -179,11 +185,13 @@ object DataExporter {
         sb.appendLine("  \"app\": \"ZOYI OpenOSC Android DMM Log\",")
         sb.appendLine("  \"exportedAt\": \"${isoFormat.format(Date())}\",")
         sb.appendLine("  \"count\": ${entries.size},")
-        sb.appendLine("  \"stats\": { \"min\": $min, \"max\": $max, \"avg\": $avg },")
+        sb.appendLine("  \"stats\": { \"min\": ${safeJsonNum(min)}, \"max\": ${safeJsonNum(max)}, \"avg\": ${safeJsonNum(avg)} },")
         sb.appendLine("  \"samples\": [")
         entries.forEachIndexed { idx, e ->
             val comma = if (idx < entries.lastIndex) "," else ""
-            sb.appendLine("    {\"t\": ${"%.3f".format(Locale.US, e.elapsedSec)}, \"fn\": \"${e.functionName}\", \"val\": ${e.numericValue ?: "null"}, \"text\": \"${e.valueText}\", \"unit\": \"${e.unit}\"}$comma")
+            sb.appendLine(
+                "    {\"t\": ${"%.3f".format(Locale.US, e.elapsedSec)}, \"fn\": \"${escapeJson(e.functionName)}\", \"val\": ${safeJsonNum(e.numericValue)}, \"text\": \"${escapeJson(e.valueText)}\", \"unit\": \"${escapeJson(e.unit)}\"}$comma"
+            )
         }
         sb.appendLine("  ]")
         sb.appendLine("}")

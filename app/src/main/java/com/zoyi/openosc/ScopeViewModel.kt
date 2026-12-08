@@ -409,7 +409,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
                 msg.mapIndexed { i, ch ->
                     DecodeEvent(
                         index = i + 1,
-                        time = "+%.2f ms".format(i * 0.087),
+                        time = "+%.2f ms".format(Locale.US, i * 0.087),
                         type = "RX",
                         dataHex = "0x%02X".format(ch.code),
                         ascii = "'$ch'"
@@ -815,11 +815,14 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setTriggerLevel(volts: Double) {
-        val clamped = volts.coerceIn(-4.0, 4.0)
+        val trigCh = if (_deviceState.value.trig.source == 2) _waveFrame.value.ch2 else _waveFrame.value.ch1
+        val vdiv = trigCh.vdiv.takeIf { it > 0.0 } ?: 1.0
+        val maxAbs = (4.0 * vdiv).coerceAtLeast(4.0)
+        val clamped = volts.coerceIn(-maxAbs, maxAbs)
         _deviceState.value = _deviceState.value.copy(
             trig = _deviceState.value.trig.copy(level = clamped)
         )
-        sendCommand("TRIG:EDGE:LEV %.4f".format(clamped), coalesceKey = "TRIG_LEV")
+        sendCommand("TRIG:EDGE:LEV %.4f".format(Locale.US, clamped), coalesceKey = "TRIG_LEV")
     }
 
     fun setChannelEnabled(ch: Int, enabled: Boolean) {
@@ -843,16 +846,36 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stepChannelScale(ch: Int, dir: Int) {
-        val factor = if (dir > 0) 2.0 else 0.5
+        val ladder = listOf(0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0)
+        val cur = (if (ch == 0) _waveFrame.value.ch1.vdiv else _waveFrame.value.ch2.vdiv).takeIf { it > 0.0 } ?: 1.0
+        val nearestIdx = ladder.indices.minByOrNull { kotlin.math.abs(ladder[it] - cur) } ?: 6
+        val next = ladder[(nearestIdx + if (dir > 0) 1 else -1).coerceIn(0, ladder.lastIndex)]
         _waveFrame.value = if (ch == 0) {
-            val next = (_waveFrame.value.ch1.vdiv * factor).coerceIn(0.01, 10.0)
-            sendCommand("CHAN1:SCAL %.4f".format(next), coalesceKey = "CH1_SCAL")
+            sendCommand("CHAN1:SCAL %.4f".format(Locale.US, next), coalesceKey = "CH1_SCAL")
             _waveFrame.value.copy(ch1 = _waveFrame.value.ch1.copy(vdiv = next))
         } else {
-            val next = (_waveFrame.value.ch2.vdiv * factor).coerceIn(0.01, 10.0)
-            sendCommand("CHAN2:SCAL %.4f".format(next), coalesceKey = "CH2_SCAL")
+            sendCommand("CHAN2:SCAL %.4f".format(Locale.US, next), coalesceKey = "CH2_SCAL")
             _waveFrame.value.copy(ch2 = _waveFrame.value.ch2.copy(vdiv = next))
         }
+    }
+
+    fun stepTimeScale(dir: Int) {
+        val ladder = listOf(
+            10e-9, 20e-9, 50e-9,
+            100e-9, 200e-9, 500e-9,
+            1e-6, 2e-6, 5e-6,
+            10e-6, 20e-6, 50e-6,
+            100e-6, 200e-6, 500e-6,
+            1e-3, 2e-3, 5e-3,
+            10e-3, 20e-3, 50e-3,
+            100e-3, 200e-3, 500e-3,
+            1.0, 2.0, 5.0, 10.0, 20.0
+        )
+        val cur = _waveFrame.value.scal.takeIf { it > 0.0 } ?: 1e-3
+        val nearestIdx = ladder.indices.minByOrNull { kotlin.math.abs(kotlin.math.ln(ladder[it] / cur)) } ?: 15
+        val next = ladder[(nearestIdx + if (dir > 0) 1 else -1).coerceIn(0, ladder.lastIndex)]
+        _waveFrame.value = _waveFrame.value.copy(scal = next)
+        sendCommand("TIM:SCAL %.2e".format(Locale.US, next), coalesceKey = "TIM_SCAL")
     }
 
     fun setTriggerSweep(sweep: TriggerSweep) {
@@ -872,18 +895,18 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stepChannelOffset(ch: Int, dir: Int) {
-        val vdiv = if (ch == 0) _waveFrame.value.ch1.vdiv else _waveFrame.value.ch2.vdiv
-        val step = (vdiv.takeIf { it > 0.0 } ?: 1.0) * 0.25 * dir
+        val vdiv = (if (ch == 0) _waveFrame.value.ch1.vdiv else _waveFrame.value.ch2.vdiv).takeIf { it > 0.0 } ?: 1.0
+        val step = vdiv * 0.25 * dir
         if (ch == 0) {
             val next = (_waveFrame.value.ch1.offs + step).coerceIn(-4.0 * vdiv, 4.0 * vdiv)
             _waveFrame.value = _waveFrame.value.copy(ch1 = _waveFrame.value.ch1.copy(offs = next))
             _deviceState.value = _deviceState.value.copy(ch1 = _deviceState.value.ch1.copy(offs = next))
-            sendCommand("CHAN1:OFFS %.4f".format(next), coalesceKey = "CH1_OFFS")
+            sendCommand("CHAN1:OFFS %.4f".format(Locale.US, next), coalesceKey = "CH1_OFFS")
         } else {
             val next = (_waveFrame.value.ch2.offs + step).coerceIn(-4.0 * vdiv, 4.0 * vdiv)
             _waveFrame.value = _waveFrame.value.copy(ch2 = _waveFrame.value.ch2.copy(offs = next))
             _deviceState.value = _deviceState.value.copy(ch2 = _deviceState.value.ch2.copy(offs = next))
-            sendCommand("CHAN2:OFFS %.4f".format(next), coalesceKey = "CH2_OFFS")
+            sendCommand("CHAN2:OFFS %.4f".format(Locale.US, next), coalesceKey = "CH2_OFFS")
         }
     }
 

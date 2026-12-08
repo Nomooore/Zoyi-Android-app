@@ -40,6 +40,7 @@ sealed class FirmwareUploadState {
 object FirmwareUpdater {
 
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/bve/OpenOSC/releases/latest"
+    private const val RELEASES_LIST_API = "https://api.github.com/repos/bve/OpenOSC/releases?per_page=1"
     private const val CHUNK_SIZE = 512 // OpenOSC StageBytes limit in src/scpi/upload.cpp
 
     private val httpClient = OkHttpClient.Builder()
@@ -55,14 +56,31 @@ object FirmwareUpdater {
                 .header("User-Agent", "ZoyiOpenOscAndroid")
                 .build()
 
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val body = resp.body?.string() ?: error("Empty response")
-                val json = JSONObject(body)
-                val tag = json.optString("tag_name", "").trim()
-                val cleanVer = tag.removePrefix("v").removePrefix("V")
-                val notes = json.optString("body", "").take(600)
-                val assets = json.optJSONArray("assets")
+            val json: JSONObject = httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string() ?: error("Empty response")
+                    JSONObject(body)
+                } else if (resp.code == 404) {
+                    val listReq = Request.Builder()
+                        .url(RELEASES_LIST_API)
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", "ZoyiOpenOscAndroid")
+                        .build()
+                    httpClient.newCall(listReq).execute().use { listResp ->
+                        if (!listResp.isSuccessful) error("HTTP ${listResp.code}")
+                        val arrBody = listResp.body?.string() ?: error("Empty response")
+                        val arr = org.json.JSONArray(arrBody)
+                        if (arr.length() == 0) error("Brak wydań OpenOSC")
+                        arr.getJSONObject(0)
+                    }
+                } else {
+                    error("HTTP ${resp.code}")
+                }
+            }
+            val tag = json.optString("tag_name", "").trim()
+            val cleanVer = tag.removePrefix("v").removePrefix("V")
+            val notes = json.optString("body", "").take(600)
+            val assets = json.optJSONArray("assets")
 
                 var bestName: String? = null
                 var bestUrl: String? = null
@@ -74,13 +92,18 @@ object FirmwareUpdater {
                         val name = a.optString("name", "")
                         val url = a.optString("browser_download_url", "")
                         val lower = name.lowercase()
-                        if (lower.endsWith(".bin") || lower.endsWith(".fw") || lower.endsWith(".uf2")) {
-                            if (modelKey.isNotEmpty() && lower.contains(modelKey)) {
+                        val isFw = lower.endsWith(".osc") || lower.endsWith(".bin") ||
+                            lower.endsWith(".fw") || lower.endsWith(".uf2")
+                        if (isFw) {
+                            if (modelKey.isNotEmpty() && lower.contains(modelKey) && lower.endsWith(".osc")) {
                                 bestName = name
                                 bestUrl = url
                                 break
                             }
-                            if (bestUrl == null) {
+                            if (modelKey.isNotEmpty() && lower.contains(modelKey) && bestUrl == null) {
+                                bestName = name
+                                bestUrl = url
+                            } else if (bestUrl == null) {
                                 bestName = name
                                 bestUrl = url
                             }
@@ -88,14 +111,13 @@ object FirmwareUpdater {
                     }
                 }
 
-                FirmwareRelease(
-                    version = cleanVer,
-                    tagName = tag,
-                    notes = notes,
-                    assetName = bestName,
-                    downloadUrl = bestUrl
-                )
-            }
+            FirmwareRelease(
+                version = cleanVer,
+                tagName = tag,
+                notes = notes,
+                assetName = bestName,
+                downloadUrl = bestUrl
+            )
         }
     }
 
