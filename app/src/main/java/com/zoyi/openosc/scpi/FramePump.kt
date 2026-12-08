@@ -26,8 +26,22 @@ class FramePump(
     private val _deviceState = MutableStateFlow(DeviceState())
     val deviceState: StateFlow<DeviceState> = _deviceState.asStateFlow()
 
-    suspend fun probeCapabilities() {
-        val answer = runCatching { client.queryText("SYST:CAP?") }.getOrDefault("")
-        _caps.value = DeviceCaps.parse(answer)
+    suspend fun probeCapabilities(idnReply: String = "") {
+        var answer = runCatching { client.queryText("SYST:CAP?", timeoutMs = 2500L) }.getOrDefault("")
+        if (!answer.contains('=')) {
+            kotlinx.coroutines.delay(250L)
+            answer = runCatching { client.queryText("SYST:CAP?", timeoutMs = 2500L) }.getOrDefault("")
+        }
+        var parsed = DeviceCaps.parse(answer)
+        if (parsed.model.isBlank() || parsed.fw.isBlank()) {
+            val idnParts = idnReply.trim().split(',')
+            val idnModel = idnParts.getOrNull(1)?.trim().orEmpty()
+            val idnFw = idnParts.getOrNull(3)?.trim().orEmpty()
+            parsed = parsed.copy(
+                model = parsed.model.ifBlank { idnModel },
+                fw = parsed.fw.ifBlank { idnFw }
+            )
+        }
+        _caps.value = parsed
     }
 }

@@ -76,6 +76,13 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     private var demoLoopJob: Job? = null
     private var analysisPollJob: Job? = null
     private var calPollJob: Job? = null
+    private var autoReconnectJob: Job? = null
+
+    private var lastConnectedTarget: TransportTarget? = null
+    @Volatile private var manualDisconnect = false
+    @Volatile private var modeSwitchAtMs = 0L
+    @Volatile private var modeSwitchUntilMs = 0L
+    @Volatile private var reconnectAttempts = 0
 
     private val _transportState = MutableStateFlow<TransportState>(TransportState.Disconnected)
     val transportState: StateFlow<TransportState> = _transportState.asStateFlow()
@@ -531,7 +538,11 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connect(target: TransportTarget) {
-        disconnect()
+        autoReconnectJob?.cancel()
+        autoReconnectJob = null
+        disconnectInternal(manual = false)
+        manualDisconnect = false
+        lastConnectedTarget = target
         when (target) {
             is TransportTarget.WebSocket -> {
                 prefs.lastWifiHost = target.host
@@ -556,13 +567,23 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
         transportCollectJob = viewModelScope.launch {
             next.state.collect { st ->
-                _transportState.value = st
                 if (st is TransportState.Connected) {
+                    reconnectAttempts = 0
+                    _transportState.value = st
                     refreshStatusNotification(force = true)
                     startSession(next)
-                } else if (st is TransportState.Disconnected || st is TransportState.Failed) {
-                    refreshStatusNotification(force = true)
+                } else if (st is TransportState.Failed || st is TransportState.Disconnected) {
                     stopSession()
+                    val switchingMode = !manualDisconnect && (System.currentTimeMillis() - modeSwitchAtMs) < 10_000L
+                    if (switchingMode && reconnectAttempts < 3 && lastConnectedTarget != null) {
+                        _transportState.value = TransportState.Connecting(lastConnectedTarget!!)
+                        scheduleAutoReconnect()
+                    } else {
+                        _transportState.value = st
+                        refreshStatusNotification(force = true)
+                    }
+                } else {
+                    _transportState.value = st
                 }
             }
         }
@@ -572,14 +593,48 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun scheduleAutoReconnect() {
+        val target = lastConnectedTarget ?: return
+        if (autoReconnectJob?.isActive == true) return
+        reconnectAttempts++
+        autoReconnectJob = viewModelScope.launch {
+            delay(1500L)
+            if (manualDisconnect) return@launch
+            val resolvedTarget = if (target is TransportTarget.Usb) {
+                refreshUsbDevices()
+                _usbDevices.value.firstOrNull {
+                    it.vendorId == target.vendorId && it.productId == target.productId
+                } ?: _usbDevices.value.firstOrNull() ?: target
+            } else {
+                target
+            }
+            activeTransport.connect(resolvedTarget)
+        }
+    }
+
     fun disconnect() {
+        autoReconnectJob?.cancel()
+        autoReconnectJob = null
+        disconnectInternal(manual = true)
+    }
+
+    private fun disconnectInternal(manual: Boolean) {
+        manualDisconnect = manual
+        val client = scpiClient
+        if (manual && client != null) {
+            viewModelScope.launch {
+                runCatching { client.command("SYST:PAR OFF", quiet = true) }
+            }
+        }
         stopSession()
         transportCollectJob?.cancel()
         transportCollectJob = null
         MeterConnectionService.update(getApplication(), connected = false)
         viewModelScope.launch {
             activeTransport.disconnect()
-            _transportState.value = TransportState.Disconnected
+            if (manual) {
+                _transportState.value = TransportState.Disconnected
+            }
         }
     }
 
@@ -597,16 +652,27 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         acqLoopJob = viewModelScope.launch {
-            runCatching { client.queryText("*IDN?", timeoutMs = 1500L, quiet = false) }
-            runCatching {
-                val modeStr = client.queryText("SYST:MODE?", timeoutMs = 1500L, quiet = false).trim().uppercase()
-                when {
-                    modeStr.contains("DMM") -> _activeMode.value = MeterMode.DMM
-                    modeStr.contains("GEN") -> _activeMode.value = MeterMode.GENERATOR
-                    modeStr.contains("SCOP") -> _activeMode.value = MeterMode.SCOPE
+            val idn = runCatching { client.queryText("*IDN?", timeoutMs = 2000L, quiet = false) }.getOrDefault("")
+            // Keep USB/wireless link alive across SCOP/DMM/GEN mode changes on OpenOSC >= 0.22.10
+            runCatching { client.command("SYST:PAR ON", quiet = true) }
+
+            val switching = (System.currentTimeMillis() - modeSwitchAtMs) < 10_000L
+            if (!switching) {
+                runCatching {
+                    val modeStr = client.queryText("SYST:MODE?", timeoutMs = 1500L, quiet = false).trim().uppercase()
+                    when {
+                        modeStr.contains("DMM") -> _activeMode.value = MeterMode.DMM
+                        modeStr.contains("GEN") -> _activeMode.value = MeterMode.GENERATOR
+                        modeStr.contains("SCOP") -> _activeMode.value = MeterMode.SCOPE
+                    }
                 }
+            } else {
+                // After reconnecting from mode switch, ensure meter is in the requested mode
+                runCatching { client.command("SYST:MODE ${_activeMode.value.scpiName}", quiet = true) }
+                delay(400L)
             }
-            pump.probeCapabilities()
+
+            pump.probeCapabilities(idnReply = idn)
             _caps.value = pump.caps.value
             if (pump.caps.value.fw.isNotBlank()) {
                 checkFirmwareUpdates()
@@ -620,7 +686,7 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
 
             var decodePollTick = 0
             while (isActive && _transportState.value is TransportState.Connected) {
-                if (isFirmwareUploading) {
+                if (isFirmwareUploading || System.currentTimeMillis() < modeSwitchUntilMs) {
                     delay(150L)
                     continue
                 }
@@ -724,6 +790,9 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setMode(mode: MeterMode) {
+        val now = System.currentTimeMillis()
+        modeSwitchAtMs = now
+        modeSwitchUntilMs = now + 800L
         _activeMode.value = mode
         refreshStatusNotification(force = true)
         sendCommand("SYST:MODE ${mode.scpiName}")
