@@ -55,7 +55,7 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
     - `OverviewStrip` zsynchronizowany z zoomem/panem.
     - `MeasurementBar` z dwuliniowymi kafelkami telemetrycznymi (przełącznik `CH1`/`CH2`, `Freq`, `T`, `Vpp`, `RMS`, `Avg`, `Max`, `Min`, `Duty`, `Pts`, `Seq`).
     - Kontrastowy `ControlDock` (`DockToggleRow`, `DockChip`, `DockActionBtn`) dla `CH1`, `CH2`, `TIME`, `TRIG`, `BUS`.
-  - `ui/dmm/DmmScreen.kt` – multimetr z odczytem AMOLED, podopcjami **`DC/AC` + `V/mV` / `A/mA`** na górze dla `Volt`/`Amper`, symetryczną siatką 8 kategorii, wykresem trendu (siatka, skala Y, gradient, pinch-to-zoom i cofanie historii), `AUTO`/`HOLD`/`REL Δ`, `REC ●` i `Zapisz`.
+  - `ui/dmm/DmmScreen.kt` – bezprzewijaniowy (zero-scroll) panel multimetru w stylu bench-meter: w **Landscape** podział 2-kolumnowy (po lewej wyświetlacz + analogowy bargraf + wykres trendu, po prawej kompaktowa matryca 2×4 funkcji i dock `AUTO`/`HOLD`/`REL`/`REC`/`EXP`), w **Portrait** pionowy układ z matrycą 4×2 oraz inline przełącznikami **`DC/AC` + `V/mV` / `A/mA`** w nagłówku karty.
   - `ui/gen/GenScreen.kt` – generator z podglądem sygnału na żywo (`GenWaveformPreview`), kafelkami z mini-przebiegami, presetami częstotliwości (`100 Hz`..`1 MHz`), `Duty` i `OUTPUT ON/OFF`.
   - `ui/WaveCanvas.kt` – siatka 10×8 (adaptuje się do motywów Dark/Light), CH1/CH2, Peak min/max, interpolacja Lanczosa, zoom/pan z `clipRect`.
   - `ui/ConnectionSheet.kt` – dialog AMOLED przystosowany do Landscape, z 1-klikowymi kartami Wi-Fi (Tryb AP `192.168.4.1` / STA `openosc.local`), USB OTG, skanerem BLE i przyciskiem pomocy **`?`**.
