@@ -227,7 +227,7 @@ fun FirmwareUpdateDialog(
             }
 
             FwActionBtn(
-                label = if (isUsbConnected) "Wgraj plik lokalny (.bin / .fw) przez USB" else "Wgraj plik lokalny (wymaga kabla USB)",
+                label = if (isUsbConnected) "Wgraj plik lokalny (.osc / .bin) przez USB" else "Wgraj plik lokalny (wymaga kabla USB)",
                 accent = ZoyiColors.Ch1Yellow,
                 enabled = isUsbConnected && !isUploading,
                 onClick = onPickLocalFile

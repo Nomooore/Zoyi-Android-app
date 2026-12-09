@@ -74,11 +74,11 @@ Projekt Gradle (Kotlin DSL, AGP 8.7.3, Kotlin 2.0.21, Compose BOM, minSdk 26, ta
 2. **Stabilność `ScpiClient.kt` i połączenia:**
    - *(Zaimplementowane)*:
      - `UsbCdcTransport.kt`: `RECEIVER_EXPORTED` dla zgody USB na Androidzie 13+, `runCatching` wokół `purgeHwBuffers`/`dtr`/`rts`.
-     - `ScopeViewModel.kt`: `SYST:PAR ON` przy starcie sesji, wstrzymanie odpytywania i auto-reconnect przy przełączaniu `SCOP`/`DMM`/`GEN`, fallback `*IDN?` do odczytu modelu i firmware, `Locale.US` we wszystkich numerycznych komendach SCPI (`TRIG:EDGE:LEV`, `CHANn:SCAL`, `CHANn:OFFS`, `TIM:SCAL`), drabinki **1-2-5** dla V/div i podstawy czasu (`stepTimeScale` wysyła numeryczne `TIM:SCAL %.2e` zamiast `UP/DOWN`).
+     - `ScopeViewModel.kt`: `SYST:PAR ON` przy starcie sesji, wstrzymanie odpytywania i auto-reconnect przy przełączaniu `SCOP`/`DMM`/`GEN`, fallback `*IDN?` do odczytu modelu i firmware, `Locale.US` we wszystkich numerycznych komendach SCPI (`TRIG:EDGE:LEV`, `CHANn:SCAL`, `CHANn:OFFS`, `TIM:SCAL`), drabinki **1-2-5** dla V/div i podstawy czasu (`stepTimeScale`), oraz obsługa trybu **Hz** w DMM przez `CONF:VOLT:AC` + `FUNC2 FREQ` (odczyt pola `secondary` z `SYST:DMM:RES?`).
      - `ScpiClient.kt`: czyszczenie `activeTask` i `rxBuffer` przy timeoucie (`submitWithTimeout`) oraz odporne parsowanie bloków `#`.
      - `BleGattTransport.kt`: oczekiwanie na `onDescriptorWrite` przed `Connected`, zamykanie starego `gatt`, raportowanie błędów GATT.
      - `WifiTransport.kt`: zamykanie `OkHttpClient` i zerowanie `webSocket` przy błędzie.
-     - `FirmwareUpdater.kt`: obsługa plików `.OSC` z wydań `bve/OpenOSC` oraz fallback `/releases?per_page=1`.
+     - `FirmwareUpdater.kt`: obsługa plików `.OSC` z wydań `bve/OpenOSC`, fallback `/releases?per_page=1`, zachowanie rozszerzenia `.OSC`/`.BIN` do 47 znaków (`sanitizeUploadName`), synchronizacja `*OPC?` po blokach, raportowanie `SYST:ERR?` oraz automatyczne uruchamianie `SYST:REC:INST` po weryfikacji CRC32.
      - `MeterConnectionService.kt`: ochrona `SecurityException` w `startForeground`.
      - `DataExporter.kt`: bezpieczne escapowanie JSON i ochrona `NaN`/`Infinity`.
      - `WaveCanvas.kt`: linia wyzwalania i przeciąganie poziomu triggera korzystają z aktywnego kanału źródłowego (`CH1` lub `CH2`).

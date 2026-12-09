@@ -497,11 +497,14 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             "Cont" -> "CONF:CONT"
             "Diode" -> "CONF:DIOD"
             "Cap" -> "CONF:CAP"
-            "Hz" -> "CONF:FREQ"
+            "Hz" -> "CONF:VOLT:AC"
             "Temp" -> "CONF:TEMP"
             else -> null
         }
         scpiConf?.let { sendCommand(it) }
+        if (fn == "Hz" || fn.startsWith("AC ")) {
+            sendCommand("FUNC2 FREQ")
+        }
     }
 
     fun setDmmHold(on: Boolean) {
@@ -736,6 +739,36 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
         val fn = p[0].toIntOrNull() ?: return
         val value = p[1].toDoubleOrNull()
         val health = p[2].toIntOrNull() ?: 0
+        val secondaryVal = p.getOrNull(3)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+        // OpenOSC ZOYI DMM measures frequency as secondary quantity on AC Voltage (CONF:VOLT:AC + FUNC2 FREQ)
+        if (_dmmFunction.value == "Hz") {
+            if (secondaryVal != null && secondaryVal > 0.0) {
+                val (dispVal, dispUnit, fmt) = if (secondaryVal >= 1000.0) {
+                    Triple(secondaryVal / 1000.0, "kHz", "%.3f")
+                } else {
+                    Triple(secondaryVal, "Hz", "%.2f")
+                }
+                val formatted = fmt.format(dispVal)
+                _dmmPrimary.value = formatted
+                _dmmUnit.value = dispUnit
+                recordDmmSample("Hz", formatted, secondaryVal, "Hz")
+                refreshStatusNotification(force = false)
+                val updated = (_dmmTrend.value + secondaryVal.toFloat()).takeLast(120)
+                _dmmTrend.value = updated
+                val tMin = updated.minOrNull() ?: secondaryVal.toFloat()
+                val tMax = updated.maxOrNull() ?: secondaryVal.toFloat()
+                val acInfo = value?.takeIf { it.isFinite() }?.let { "AC %.2f V  •  ".format(it) } ?: ""
+                _dmmSecondary.value = "${acInfo}MIN %.1f Hz  MAX %.1f Hz".format(tMin, tMax)
+            } else {
+                _dmmPrimary.value = "---"
+                _dmmUnit.value = "Hz"
+                val acInfo = value?.takeIf { it.isFinite() }?.let { "AC %.2f V • ".format(it) } ?: ""
+                _dmmSecondary.value = "${acInfo}Podłącz sygnał AC (V AC + Hz)"
+            }
+            return
+        }
+
         val unit = when (fn) {
             0, 1, 4, 8, 9 -> "V"
             2, 3 -> "Ω"
@@ -762,7 +795,8 @@ class ScopeViewModel(app: Application) : AndroidViewModel(app) {
             val tMin = updated.minOrNull() ?: value.toFloat()
             val tMax = updated.maxOrNull() ?: value.toFloat()
             val tAvg = updated.average().toFloat()
-            _dmmSecondary.value = "MIN %.3f   MAX %.3f   AVG %.3f".format(tMin, tMax, tAvg)
+            val freqPrefix = if (secondaryVal != null && secondaryVal > 0.0) "%.1f Hz  •  ".format(secondaryVal) else ""
+            _dmmSecondary.value = "${freqPrefix}MIN %.3f  MAX %.3f  AVG %.3f".format(tMin, tMax, tAvg)
         }
     }
 
